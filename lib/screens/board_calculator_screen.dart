@@ -7,6 +7,7 @@ import '../models/material_item.dart';
 import '../providers/auth_provider.dart';
 import '../services/material_service.dart';
 import '../services/cut_list_optimizer.dart';
+import '../services/board_calculator_pdf_service.dart';
 
 enum _CarcassType { groundBase, overheadWall, tallPantry }
 
@@ -275,6 +276,23 @@ class _BoardCalculatorScreenState extends State<BoardCalculatorScreen> {
                     'Add multiple carcasses, then generate one combined '
                     'cutting list. All measurements are in millimetres.',
                   ),
+                  const SizedBox(height: 12),
+                  if (_carcasses.isNotEmpty &&
+                      projectResult.valid &&
+                      mainPlan != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: () => _exportProjectPdf(
+                          projectResult: projectResult,
+                          mainPlan: mainPlan,
+                          backPlan: backPlan,
+                          kerfMm: kerfMm,
+                        ),
+                        icon: const Icon(Icons.picture_as_pdf),
+                        label: const Text('Export PDF'),
+                      ),
+                    ),
                   const SizedBox(height: 18),
 
                   if (wide)
@@ -334,7 +352,163 @@ class _BoardCalculatorScreenState extends State<BoardCalculatorScreen> {
       },
     );
   }
-    Widget _addCarcassCard(
+    Future<void> _exportProjectPdf({
+    required _ProjectCutList projectResult,
+    required _SheetPlan mainPlan,
+    required _SheetPlan? backPlan,
+    required double kerfMm,
+  }) async {
+    if (!projectResult.valid || _carcasses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add valid carcasses before exporting the report.'),
+        ),
+      );
+      return;
+    }
+
+    if (mainPlan.error != null || (backPlan?.error != null)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            mainPlan.error ?? backPlan!.error!,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final carcassRows = _carcasses
+        .map(
+          (item) => BoardPdfCarcass(
+            type: _typeName(item.type),
+            length: item.length,
+            height: item.height,
+            depth: item.depth,
+            shelves: item.shelves,
+            quantity: item.quantity,
+          ),
+        )
+        .toList();
+
+    final cuttingRows = projectResult.parts
+        .map(
+          (part) => BoardPdfPart(
+            name: part.name,
+            length: part.length,
+            width: part.width,
+            thickness: part.thickness,
+            quantity: part.quantity,
+            isBack: part.isBack,
+          ),
+        )
+        .toList();
+
+    BoardPdfMaterialPlan convertPlan(_SheetPlan plan) {
+      return BoardPdfMaterialPlan(
+        materialName: plan.materialName,
+        sheetLength: plan.sheetLength,
+        sheetWidth: plan.sheetWidth,
+        sheetCount: plan.sheetCount,
+        sheetCost: plan.sheetCost,
+        cutSteps: plan.cutSteps,
+        unfittedParts: plan.unfittedParts
+            .map(
+              (part) => BoardPdfUnfittedPart(
+                name: part.name,
+                length: part.length,
+                width: part.width,
+              ),
+            )
+            .toList(),
+        sheets: plan.sheets
+            .map(
+              (sheet) => BoardPdfSheet(
+                sheetNumber: sheet.sheetNumber,
+                sheetLength: sheet.sheetLength,
+                sheetWidth: sheet.sheetWidth,
+                placements: sheet.placements
+                    .map(
+                      (placement) => BoardPdfPlacement(
+                        cutNumber: placement.cutNumber,
+                        panelName: placement.panelName,
+                        x: placement.x,
+                        y: placement.y,
+                        length: placement.length,
+                        width: placement.width,
+                        rotated: placement.rotated,
+                      ),
+                    )
+                    .toList(),
+                offcuts: sheet.offcuts
+                    .map(
+                      (offcut) => BoardPdfOffcut(
+                        x: offcut.x,
+                        y: offcut.y,
+                        length: offcut.length,
+                        width: offcut.width,
+                      ),
+                    )
+                    .toList(),
+              ),
+            )
+            .toList(),
+      );
+    }
+
+    final materialPlans = <BoardPdfMaterialPlan>[
+      convertPlan(mainPlan),
+      if (backPlan != null) convertPlan(backPlan),
+    ];
+
+    const notes = '''
+Measurements in this report are in millimetres.
+
+Ground / Base carcass:
+- Full outside-size bottom panel.
+- Two sides with the height reduced by twice the board thickness.
+- Two 100 mm front/rear rails.
+- Shelves fit between the two sides.
+
+Overhead / Wall carcass:
+- Two full-height sides.
+- Top and bottom panels fit between the sides.
+- Shelves fit between the sides.
+- Two 100 mm nailers.
+
+Tall Pantry carcass:
+- Two full-height sides.
+- Top and bottom panels fit between the sides.
+- Shelves fit between the sides.
+- Two 100 mm nailers are included only when selected.
+
+When a 4 mm backboard is selected, one full outside-size back panel
+is included for each carcass unit.
+
+The sheet optimizer allows panel rotation when it fits. Check grain
+direction and material restrictions before using rotated panels.
+''';
+
+    try {
+      await BoardCalculatorPdfService.export(
+        projectTitle: 'Joinery Project',
+        carcasses: carcassRows,
+        cuttingList: cuttingRows,
+        materialPlans: materialPlans,
+        kerfMm: kerfMm,
+        calculationNotes: notes,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not create the PDF report: $error'),
+        ),
+      );
+    }
+  }
+
+  Widget _addCarcassCard(
     List<MaterialItem> boards,
     List<MaterialItem> backBoards,
     MaterialItem mainBoard,
