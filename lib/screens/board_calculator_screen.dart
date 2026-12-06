@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/material_item.dart';
 import '../providers/auth_provider.dart';
 import '../services/material_service.dart';
+import '../services/cut_list_optimizer.dart';
 
 enum _CarcassType { groundBase, overheadWall, tallPantry }
 
@@ -907,8 +910,65 @@ class _BoardCalculatorScreenState extends State<BoardCalculatorScreen> {
               style: const TextStyle(fontSize: 12),
             )),
           ],
+          if (plan.sheets.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text('Sheet-by-sheet cutting diagrams',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            ...plan.sheets.map((sheet) => _sheetDiagram(sheet)),
+          ],
         ],
       ],
+    );
+  }
+
+  Widget _sheetDiagram(OptimizedSheet sheet) {
+    final ratio = sheet.sheetLength / sheet.sheetWidth;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Sheet ${sheet.sheetNumber} — ${_fmt(sheet.sheetLength)} × '
+              '${_fmt(sheet.sheetWidth)} mm',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: Colors.black54),
+              ),
+              child: AspectRatio(
+                aspectRatio: ratio.clamp(0.35, 4.0).toDouble(),
+                child: CustomPaint(
+                  painter: _SheetDiagramPainter(sheet),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              children: [
+                _DiagramLegend(color: Color(0xFFDCEBFA), label: 'Cut panel'),
+                _DiagramLegend(color: Color(0xFFE5F2E5), label: 'Reusable offcut'),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${sheet.placements.length} panels placed · '
+              '${sheet.offcuts.length} reusable offcuts',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -924,113 +984,86 @@ class _BoardCalculatorScreenState extends State<BoardCalculatorScreen> {
         !sheetWidth.isFinite ||
         sheetLength <= 0 ||
         sheetWidth <= 0) {
-      return _SheetPlan.invalid(materialName, 'Invalid sheet dimensions in Board Materials.');
-    }
-
-    final panels = <_Panel>[];
-    for (final part in parts) {
-      for (var i = 0; i < part.quantity; i++) {
-        panels.add(_Panel(part.name, part.length, part.width));
-      }
-    }
-    panels.sort((a, b) {
-      final byLength = b.length.compareTo(a.length);
-      return byLength != 0 ? byLength : b.width.compareTo(a.width);
-    });
-
-    final sheets = <_StockSheet>[];
-    final steps = <String>[];
-    final unfitted = <_Panel>[];
-
-    for (final panel in panels) {
-      final canFitFresh = (panel.length <= sheetLength && panel.width <= sheetWidth) ||
-          (panel.width <= sheetLength && panel.length <= sheetWidth);
-      if (!canFitFresh) {
-        unfitted.add(panel);
-        continue;
-      }
-
-      _CutChoice? best;
-      for (var sheetIndex = 0; sheetIndex < sheets.length; sheetIndex++) {
-        final sheet = sheets[sheetIndex];
-        for (var rectIndex = 0; rectIndex < sheet.rectangles.length; rectIndex++) {
-          final rect = sheet.rectangles[rectIndex];
-          for (final rotated in [false, true]) {
-            final cutL = rotated ? panel.width : panel.length;
-            final cutW = rotated ? panel.length : panel.width;
-            if (cutL > rect.length || cutW > rect.width) continue;
-            final waste = rect.length * rect.width - cutL * cutW;
-            final choice = _CutChoice(sheetIndex, rectIndex, rotated, cutL, cutW, waste);
-            if (best == null || choice.waste < best.waste) best = choice;
-          }
-        }
-      }
-
-      if (best == null) {
-        final sheet = _StockSheet();
-        sheet.rectangles.add(_StockRect(sheetLength, sheetWidth));
-        sheets.add(sheet);
-        final sheetIndex = sheets.length - 1;
-        final rect = sheet.rectangles.first;
-        _CutChoice? freshChoice;
-        for (final rotated in [false, true]) {
-          final cutL = rotated ? panel.width : panel.length;
-          final cutW = rotated ? panel.length : panel.width;
-          if (cutL <= rect.length && cutW <= rect.width) {
-            final choice = _CutChoice(sheetIndex, 0, rotated, cutL, cutW,
-                rect.length * rect.width - cutL * cutW);
-            if (freshChoice == null || choice.waste < freshChoice.waste) {
-              freshChoice = choice;
-            }
-          }
-        }
-        best = freshChoice;
-      }
-
-      if (best == null) {
-        unfitted.add(panel);
-        continue;
-      }
-
-      final sheet = sheets[best.sheetIndex];
-      final rect = sheet.rectangles.removeAt(best.rectIndex);
-      final remainingLength = rect.length - best.cutLength - kerf;
-      final remainingWidth = rect.width - best.cutWidth - kerf;
-
-      // Crosscut-first split: retain the long remainder, then the side remainder.
-      if (remainingLength > 0 && rect.width > 0) {
-        sheet.rectangles.add(_StockRect(remainingLength, rect.width));
-      }
-      if (remainingWidth > 0 && best.cutLength > 0) {
-        sheet.rectangles.add(_StockRect(best.cutLength, remainingWidth));
-      }
-
-      final orientation = best.rotated ? ' (rotated)' : '';
-      steps.add(
-        'Sheet ${best.sheetIndex + 1}: cut ${panel.name} '
-        '${_fmtStatic(best.cutLength)} × ${_fmtStatic(best.cutWidth)} mm$orientation',
+      return _SheetPlan.invalid(
+        materialName,
+        'Invalid sheet dimensions in Board Materials.',
       );
     }
 
-    final offcuts = <_Offcut>[];
-    for (var i = 0; i < sheets.length; i++) {
-      for (final rect in sheets[i].rectangles) {
-        if (rect.length >= 50 && rect.width >= 50) {
-          offcuts.add(_Offcut(i + 1, rect.length, rect.width));
+    try {
+      final result = CutListOptimizer.optimize(
+        materialName: materialName,
+        sheetLength: sheetLength,
+        sheetWidth: sheetWidth,
+        sheetCost: sheetCost,
+        kerf: kerf,
+        panels: parts
+            .map(
+              (part) => CutPanelInput(
+                name: part.name,
+                length: part.length,
+                width: part.width,
+                quantity: part.quantity,
+              ),
+            )
+            .toList(),
+      );
+
+      final steps = <String>[];
+      for (final sheet in result.sheets) {
+        for (final placement in sheet.placements) {
+          final orientation = placement.rotated ? ' (rotated)' : '';
+          steps.add(
+            'Sheet ${sheet.sheetNumber} — Cut ${placement.cutNumber}: '
+            '${placement.panelName} '
+            '${_fmtStatic(placement.length)} × '
+            '${_fmtStatic(placement.width)} mm$orientation '
+            '[position: ${_fmtStatic(placement.x)}, '
+            '${_fmtStatic(placement.y)} mm]',
+          );
         }
       }
-    }
 
-    return _SheetPlan(
-      materialName: materialName,
-      sheetLength: sheetLength,
-      sheetWidth: sheetWidth,
-      sheetCount: sheets.length,
-      sheetCost: sheetCost,
-      cutSteps: steps,
-      offcuts: offcuts,
-      unfittedParts: unfitted,
-    );
+      final offcuts = <_Offcut>[];
+      for (final sheet in result.sheets) {
+        for (final offcut in sheet.offcuts) {
+          offcuts.add(
+            _Offcut(
+              sheet.sheetNumber,
+              offcut.length,
+              offcut.width,
+            ),
+          );
+        }
+      }
+
+      final unfitted = result.unfittedPanels
+          .map(
+            (panel) => _Panel(
+              panel.name,
+              panel.length,
+              panel.width,
+            ),
+          )
+          .toList();
+
+      return _SheetPlan(
+        materialName: materialName,
+        sheetLength: sheetLength,
+        sheetWidth: sheetWidth,
+        sheetCount: result.sheetCount,
+        sheetCost: sheetCost,
+        cutSteps: steps,
+        offcuts: offcuts,
+        unfittedParts: unfitted,
+        sheets: result.sheets,
+      );
+    } catch (error) {
+      return _SheetPlan.invalid(
+        materialName,
+        'Could not calculate sheet plan: $error',
+      );
+    }
   }
 
   static String _fmtStatic(double value) =>
@@ -1355,33 +1388,6 @@ class _Panel {
   final double width;
 }
 
-class _StockRect {
-  const _StockRect(this.length, this.width);
-  final double length;
-  final double width;
-}
-
-class _StockSheet {
-  final List<_StockRect> rectangles = [];
-}
-
-class _CutChoice {
-  const _CutChoice(
-    this.sheetIndex,
-    this.rectIndex,
-    this.rotated,
-    this.cutLength,
-    this.cutWidth,
-    this.waste,
-  );
-  final int sheetIndex;
-  final int rectIndex;
-  final bool rotated;
-  final double cutLength;
-  final double cutWidth;
-  final double waste;
-}
-
 class _Offcut {
   const _Offcut(this.sheetNumber, this.length, this.width);
   final int sheetNumber;
@@ -1399,6 +1405,7 @@ class _SheetPlan {
     required this.cutSteps,
     required this.offcuts,
     required this.unfittedParts,
+    this.sheets = const [],
     this.error,
   });
 
@@ -1411,6 +1418,7 @@ class _SheetPlan {
     cutSteps: const [],
     offcuts: const [],
     unfittedParts: const [],
+    sheets: const [],
     error: message,
   );
 
@@ -1422,6 +1430,164 @@ class _SheetPlan {
   final List<String> cutSteps;
   final List<_Offcut> offcuts;
   final List<_Panel> unfittedParts;
+  final List<OptimizedSheet> sheets;
   final String? error;
 }
 
+
+
+class _DiagramLegend extends StatelessWidget {
+  const _DiagramLegend({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: color,
+              border: Border.all(color: Colors.black45),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(fontSize: 11)),
+        ],
+      );
+}
+
+class _SheetDiagramPainter extends CustomPainter {
+  _SheetDiagramPainter(this.sheet);
+
+  final OptimizedSheet sheet;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || sheet.sheetLength <= 0 || sheet.sheetWidth <= 0) {
+      return;
+    }
+
+    final scale = math.min(
+      size.width / sheet.sheetLength,
+      size.height / sheet.sheetWidth,
+    );
+    final drawnWidth = sheet.sheetLength * scale;
+    final drawnHeight = sheet.sheetWidth * scale;
+    final dx = (size.width - drawnWidth) / 2;
+    final dy = (size.height - drawnHeight) / 2;
+    canvas.save();
+    canvas.translate(dx, dy);
+    canvas.scale(scale);
+
+    final sheetPaint = Paint()..color = const Color(0xFFF7F7F7);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, sheet.sheetLength, sheet.sheetWidth),
+      sheetPaint,
+    );
+    final border = Paint()
+      ..color = Colors.black87
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2 / scale;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, sheet.sheetLength, sheet.sheetWidth),
+      border,
+    );
+
+    for (final offcut in sheet.offcuts) {
+      final rect = Rect.fromLTWH(
+        offcut.x,
+        offcut.y,
+        offcut.length,
+        offcut.width,
+      );
+      canvas.drawRect(
+        rect,
+        Paint()..color = const Color(0xFFE5F2E5),
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = const Color(0xFF548454)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1 / scale,
+      );
+      _drawLabel(
+        canvas,
+        rect,
+        '${offcut.length.round()}×${offcut.width.round()}',
+        scale,
+        const Color(0xFF315B31),
+      );
+    }
+
+    for (final placement in sheet.placements) {
+      final rect = Rect.fromLTWH(
+        placement.x,
+        placement.y,
+        placement.length,
+        placement.width,
+      );
+      canvas.drawRect(
+        rect,
+        Paint()..color = const Color(0xFFDCEBFA),
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = const Color(0xFF245B91)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5 / scale,
+      );
+      final rotation = placement.rotated ? ' R' : '';
+      _drawLabel(
+        canvas,
+        rect,
+        '#${placement.cutNumber} ${placement.panelName}$rotation\n'
+        '${placement.length.round()}×${placement.width.round()}',
+        scale,
+        const Color(0xFF173B5D),
+      );
+    }
+    canvas.restore();
+  }
+
+  void _drawLabel(
+    Canvas canvas,
+    Rect rect,
+    String value,
+    double scale,
+    Color color,
+  ) {
+    if (rect.width * scale < 34 || rect.height * scale < 18) return;
+    final fontSize = (10 / scale).clamp(2.5, 90.0).toDouble();
+    final painter = TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+      maxLines: 3,
+    )..layout(maxWidth: math.max(0.0, rect.width - 8 / scale).toDouble());
+    if (painter.height > rect.height - 4 / scale) return;
+    painter.paint(
+      canvas,
+      Offset(
+        rect.center.dx - painter.width / 2,
+        rect.center.dy - painter.height / 2,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SheetDiagramPainter oldDelegate) =>
+      oldDelegate.sheet != sheet;
+}
