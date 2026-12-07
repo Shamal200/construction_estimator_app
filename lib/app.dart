@@ -15,6 +15,7 @@ import 'screens/customers_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/estimates_screen.dart';
 import 'screens/invoices_screen.dart';
+import 'screens/kitchen_designer_screen.dart';
 import 'screens/materials_screen.dart';
 import 'screens/quotations_screen.dart';
 import 'screens/settings_screen.dart';
@@ -70,7 +71,7 @@ class AuthGate extends StatelessWidget {
       return const LoginScreen();
     }
 
-    if (auth.user != null && !auth.user!.emailVerified) {
+    if (!auth.user!.emailVerified) {
       return const EmailVerificationScreen();
     }
 
@@ -91,7 +92,9 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final navigation = context.watch<AppNavigationProvider>();
+    final navigation =
+        context.watch<AppNavigationProvider>();
+
     final auth = context.watch<AuthProvider>();
 
     final screens = <Widget>[
@@ -103,9 +106,11 @@ class AppShell extends StatelessWidget {
       const MaterialsScreen(),
       const SettingsScreen(),
       const BoardCalculatorScreen(),
+      const KitchenDesignerScreen(),
     ];
 
-    final destinations = const <NavigationDestination>[
+    final destinations =
+        const <NavigationDestination>[
       NavigationDestination(
         icon: Icon(Icons.dashboard_outlined),
         selectedIcon: Icon(Icons.dashboard),
@@ -146,13 +151,17 @@ class AppShell extends StatelessWidget {
         selectedIcon: Icon(Icons.view_quilt),
         label: 'Board Calculator',
       ),
+      NavigationDestination(
+        icon: Icon(Icons.kitchen_outlined),
+        selectedIcon: Icon(Icons.kitchen),
+        label: 'Kitchen Designer',
+      ),
     ];
 
     final selectedIndex = navigation.selectedIndex
         .clamp(0, destinations.length - 1);
 
-    final title =
-        auth.activeBusiness?.name ??
+    final title = auth.activeBusiness?.name ??
         destinations[selectedIndex].label;
 
     return ResponsiveScaffold(

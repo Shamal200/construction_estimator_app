@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -1126,7 +1127,114 @@ class _WallsPanel extends StatelessWidget {
   }
 }
 
-class _WallElevation extends StatelessWidget {
+
+List<String> _checkKitchenLayout({
+  required List<Map<String, dynamic>> cabinets,
+  required double wallLength,
+  required double wallHeight,
+  required double clearance,
+  required String alignment,
+}) {
+  final issues = <String>[];
+  final pantryEnd = _pantryEnd(cabinets);
+  final baseTop = _baseTop(cabinets);
+  final pantryTop = _pantryTop(cabinets);
+
+  final floor = <Map<String, dynamic>>[];
+  final overhead = <Map<String, dynamic>>[];
+
+  for (final cabinet in cabinets) {
+    final name = cabinet['name'] as String? ?? 'Cabinet';
+    final type = cabinet['type'] as String? ?? 'Base';
+    final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
+    final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
+    final height = (cabinet['height'] as num?)?.toDouble() ?? 0;
+    final depth = (cabinet['depth'] as num?)?.toDouble() ?? 0;
+    final isOverhead = _isOverhead(cabinet);
+    final isPantry = type == 'Tall pantry';
+
+    if (width <= 0) {
+      issues.add('$name has an invalid width.');
+    }
+    if (type != 'Spacer' && (height <= 0 || depth <= 0)) {
+      issues.add('$name has an invalid height or depth.');
+    }
+
+    final wallPosition = x + (isOverhead ? pantryEnd : 0);
+    if (wallPosition < 0) {
+      issues.add('$name starts before the wall boundary.');
+    }
+    if (wallPosition + width > wallLength + 0.5) {
+      issues.add('$name extends beyond the wall width.');
+    }
+    if (height > wallHeight + 0.5) {
+      issues.add('$name is taller than the wall.');
+    }
+
+    if (isOverhead) {
+      overhead.add(cabinet);
+    } else if (!isPantry) {
+      floor.add(cabinet);
+    }
+  }
+
+  void checkOverlaps(
+    List<Map<String, dynamic>> group,
+    String groupName,
+  ) {
+    final sorted = [...group]
+      ..sort((a, b) =>
+          ((a['x'] as num?)?.toDouble() ?? 0).compareTo(
+            (b['x'] as num?)?.toDouble() ?? 0,
+          ));
+    for (var i = 1; i < sorted.length; i++) {
+      final previous = sorted[i - 1];
+      final current = sorted[i];
+      final previousEnd =
+          ((previous['x'] as num?)?.toDouble() ?? 0) +
+          ((previous['width'] as num?)?.toDouble() ?? 0);
+      final currentStart = (current['x'] as num?)?.toDouble() ?? 0;
+      if (currentStart < previousEnd - 0.5) {
+        final previousName = previous['name'] as String? ?? 'Cabinet';
+        final currentName = current['name'] as String? ?? 'Cabinet';
+        issues.add('$previousName overlaps $currentName in the $groupName run.');
+      }
+    }
+  }
+
+  checkOverlaps(floor, 'floor');
+  checkOverlaps(overhead, 'overhead');
+
+  if (overhead.isNotEmpty) {
+    final overheadBottom = alignment == 'pantry'
+        ? pantryTop - overhead.fold<double>(0, (maxHeight, item) {
+            final h = (item['height'] as num?)?.toDouble() ?? 0;
+            return h > maxHeight ? h : maxHeight;
+          })
+        : wallHeight - overhead.fold<double>(0, (maxHeight, item) {
+            final h = (item['height'] as num?)?.toDouble() ?? 0;
+            return h > maxHeight ? h : maxHeight;
+          });
+
+    final actualClearance = overheadBottom - baseTop;
+    if (actualClearance < 0) {
+      issues.add('Overhead cabinets overlap the base-cabinet height zone.');
+    } else if ((actualClearance - clearance).abs() > 1) {
+      issues.add(
+        'Input measurements differ due to the fixed working clearance. '
+        'Calculated clearance: ${actualClearance.toStringAsFixed(0)} mm; '
+        'required setting: ${clearance.toStringAsFixed(0)} mm.',
+      );
+    }
+  }
+
+  if (issues.isEmpty && cabinets.isEmpty) {
+    return ['Add cabinets to run the layout checks.'];
+  }
+  return issues;
+}
+
+class _WallElevation extends StatefulWidget {
   const _WallElevation({
     required this.wall,
     required this.clearance,
@@ -1144,75 +1252,75 @@ class _WallElevation extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onDeleteCabinet;
 
   @override
+  State<_WallElevation> createState() => _WallElevationState();
+}
+
+class _WallElevationState extends State<_WallElevation> {
+  bool _technicalDrawing = true;
+  bool _checkerExpanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final wall = widget.wall;
     if (wall == null) {
-      return const Center(
-        child: Text('Select or add a wall.'),
-      );
+      return const Center(child: Text('Select or add a wall.'));
     }
 
-    final cabinets =
-        (wall!['cabinets'] as List? ?? [])
-            .whereType<Map>()
-            .map((item) =>
-                Map<String, dynamic>.from(item))
-            .toList();
+    final cabinets = (wall['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    final wallLength = (wall['length'] as num).toDouble();
+    final wallHeight = (wall['height'] as num).toDouble();
 
-    final wallLength =
-        (wall!['length'] as num).toDouble();
-
-    final wallHeight =
-        (wall!['height'] as num).toDouble();
-
-    final overrun = cabinets.any((cabinet) {
-      final end = (cabinet['x'] as num).toDouble() +
-          (cabinet['width'] as num).toDouble();
-
-      return end > wallLength;
-    });
+    final selectedAlignment = wall['overheadAlignment'] as String? ??
+        (cabinets.any((item) => item['type'] == 'Tall pantry')
+            ? 'pantry'
+            : 'wall');
+    final layoutIssues = _checkKitchenLayout(
+      cabinets: cabinets,
+      wallLength: wallLength,
+      wallHeight: wallHeight,
+      clearance: widget.clearance,
+      alignment: selectedAlignment,
+    );
 
     final floorCabinets = cabinets.where((cabinet) {
-      final type = cabinet['type'] as String? ?? 'Base';
-      return type != 'Overhead' && type != 'Wall';
+      return !_isOverhead(cabinet);
     }).toList();
     final totalWidth = floorCabinets.fold<double>(
       0,
-      (total, cabinet) =>
-          total + (cabinet['width'] as num).toDouble(),
+      (total, cabinet) => total + (cabinet['width'] as num).toDouble(),
     );
-    final selectedAlignment =
-        wall!['overheadAlignment'] as String? ??
-            (cabinets.any((item) => item['type'] == 'Tall pantry')
-                ? 'pantry'
-                : 'wall');
-
     return Padding(
       padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
+              SizedBox(
+                width: 190,
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      wall!['name'] as String? ?? 'Wall',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge,
+                      wall['name'] as String? ?? 'Wall',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                     Text(
-                      'Wall: ${wallLength.toStringAsFixed(0)} '
-                      'W × ${wallHeight.toStringAsFixed(0)} H mm',
+                      'Wall: ${wallLength.toStringAsFixed(0)} W × '
+                      '${wallHeight.toStringAsFixed(0)} H mm',
                     ),
                   ],
                 ),
               ),
               SizedBox(
-                width: 210,
+                width: 205,
                 child: DropdownButtonFormField<String>(
                   initialValue: selectedAlignment,
                   isExpanded: true,
@@ -1230,209 +1338,667 @@ class _WallElevation extends StatelessWidget {
                       child: Text('Maximum wall height'),
                     ),
                   ],
-                  onChanged: onAlignmentChanged,
+                  onChanged: widget.onAlignmentChanged,
                 ),
               ),
-              const SizedBox(width: 8),
               TextButton.icon(
-                onPressed: onEditClearance,
+                onPressed: widget.onEditClearance,
                 icon: const Icon(Icons.straighten),
-                label: Text('Clearance: ${clearance.toStringAsFixed(0)} mm'),
+                label: Text(
+                  'Clearance: ${widget.clearance.toStringAsFixed(0)} mm',
+                ),
               ),
-              const SizedBox(width: 8),
               FilledButton.icon(
-                onPressed: onAddCabinet,
+                onPressed: widget.onAddCabinet,
                 icon: const Icon(Icons.add),
                 label: const Text('Add cabinet'),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          if (overrun)
-            const MaterialBanner(
-              content: Text(
-                'Warning: a cabinet extends beyond the wall.',
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('View:'),
+              const SizedBox(width: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment<bool>(
+                    value: true,
+                    icon: Icon(Icons.architecture),
+                    label: Text('Technical drawing'),
+                  ),
+                  ButtonSegment<bool>(
+                    value: false,
+                    icon: Icon(Icons.view_quilt_outlined),
+                    label: Text('Layout'),
+                  ),
+                ],
+                selected: {_technicalDrawing},
+                onSelectionChanged: (selection) {
+                  setState(() => _technicalDrawing = selection.first);
+                },
               ),
-              leading: Icon(Icons.warning_amber),
-              actions: [SizedBox.shrink()],
-            ),
-          Expanded(
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 380,
             child: Container(
               width: double.infinity,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerLow,
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final scale = (constraints.maxWidth - 48) /
-                      wallLength;
-
-                  final drawingHeight =
-                      (wallHeight * scale)
-                          .clamp(120.0, constraints.maxHeight - 50);
-
-                  final actualScale =
-                      drawingHeight / wallHeight;
-
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: wallLength * actualScale + 40,
-                      height: constraints.maxHeight,
-                      child: Center(
-                        child: SizedBox(
-                          width: wallLength * actualScale,
-                          height: drawingHeight,
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: CustomPaint(
-                                  painter: _WallPainter(),
-                                ),
-                              ),
-                              ...cabinets.map((cabinet) {
-                                final cabinetType =
-                                    (cabinet['type'] as String? ?? 'Base');
-                                // Older projects saved this cabinet type as "Wall".
-                                final isOverhead =
-                                    cabinetType == 'Overhead' ||
-                                    cabinetType == 'Wall';
-                                final pantryEnd = cabinets
-                                    .where((item) => item['type'] == 'Tall pantry')
-                                    .fold<double>(0, (rightEdge, item) {
-                                      final end =
-                                          (item['x'] as num).toDouble() +
-                                          (item['width'] as num).toDouble();
-                                      return end > rightEdge ? end : rightEdge;
-                                    });
-                                // Overhead x positions are stored relative to the
-                                // overhead run, which begins beside the pantry.
-                                final cabinetX =
-                                    (cabinet['x'] as num).toDouble() +
-                                    (isOverhead ? pantryEnd : 0);
-                                final x = cabinetX * actualScale;
-
-                                final width =
-                                    (cabinet['width'] as num)
-                                            .toDouble() *
-                                        actualScale;
-
-                                final baseTop = floorCabinets
-                                    .where((item) {
-                                      final type = item['type'] as String? ?? 'Base';
-                                      return type == 'Base' || type == 'Corner';
-                                    })
-                                    .fold<double>(0, (value, item) {
-                                      final h = (item['height'] as num).toDouble();
-                                      return h > value ? h : value;
-                                    });
-                                final effectiveBaseTop = baseTop > 0 ? baseTop : 720.0;
-                                final pantryTop = cabinets
-                                    .where((item) => item['type'] == 'Tall pantry')
-                                    .fold<double>(0, (value, item) {
-                                      final h = (item['height'] as num).toDouble();
-                                      return h > value ? h : value;
-                                    });
-                                final overheadTop = selectedAlignment == 'pantry' &&
-                                        pantryTop > 0
-                                    ? pantryTop
-                                    : wallHeight;
-                                final overheadBottom = effectiveBaseTop + clearance;
-                                final cabinetHeight = isOverhead
-                                    ? (overheadTop - overheadBottom).clamp(1.0, wallHeight)
-                                    : (cabinet['height'] as num).toDouble();
-                                final isSpacer = cabinetType == 'Spacer';
-                                final height = (cabinetHeight * actualScale)
-                                    .clamp(1.0, drawingHeight);
-                                final displayedHeight = isSpacer
-                                    ? (effectiveBaseTop * actualScale)
-                                    : height;
-
-                                return Positioned(
-                                  left: x,
-                                  top: isOverhead
-                                      ? (drawingHeight - (overheadTop * actualScale))
-                                      : null,
-                                  bottom: isOverhead ? null : 0,
-                                  width: width.clamp(
-                                    0.0,
-                                    wallLength * actualScale,
-                                  ),
-                                  height: displayedHeight,
-                                  child: InkWell(
-                                    onLongPress: () {
-                                      onDeleteCabinet?.call(
-                                        cabinet,
-                                      );
-                                    },
-                                    child: Container(
-                                      // Keep adjacent cabinet edges touching.
-                                      decoration: BoxDecoration(
-                                        color: isSpacer
-                                            ? Theme.of(context).colorScheme.tertiaryContainer
-                                            : Theme.of(context).colorScheme.primaryContainer,
-                                        border: Border.all(
-                                          color: isSpacer
-                                              ? Theme.of(context).colorScheme.tertiary
-                                              : Theme.of(context).colorScheme.primary,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          '${cabinet['name']}\n'
-                                          '${cabinet['width']} mm\n'
-                                          '${isSpacer ? 'Allocated space' : (isOverhead ? 'Overhead' : cabinetType)}',
-                                          textAlign:
-                                              TextAlign.center,
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                          ),
-                                          overflow:
-                                              TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
-                            ],
-                          ),
-                        ),
-                      ),
+              child: _technicalDrawing
+                  ? _TechnicalWallDrawing(
+                      wallLength: wallLength,
+                      wallHeight: wallHeight,
+                      cabinets: cabinets,
+                      clearance: widget.clearance,
+                      alignment: selectedAlignment,
+                    )
+                  : _buildLayout(
+                      context,
+                      wallLength: wallLength,
+                      wallHeight: wallHeight,
+                      cabinets: cabinets,
+                      floorCabinets: floorCabinets,
+                      clearance: widget.clearance,
+                      alignment: selectedAlignment,
                     ),
-                  );
-                },
-              ),
             ),
           ),
           const SizedBox(height: 10),
           Text(
             'Cabinets: ${cabinets.length} • '
-            'Total cabinet width: '
-            '${totalWidth.toStringAsFixed(0)} mm • '
-            'Wall length: '
-            '${wallLength.toStringAsFixed(0)} mm',
+            'Total floor-run width: ${totalWidth.toStringAsFixed(0)} mm • '
+            'Wall length: ${wallLength.toStringAsFixed(0)} mm',
+          ),
+          // The checker is a normal item in the page column, not an
+          // overlay. When expanded, it takes its own space and pushes the
+          // drawing down instead of covering any part of the elevation.
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      _checkerExpanded = !_checkerExpanded;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          layoutIssues.isEmpty
+                              ? Icons.check_circle_outline
+                              : Icons.warning_amber_rounded,
+                          color: layoutIssues.isEmpty
+                              ? Colors.green
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                layoutIssues.isEmpty
+                                    ? 'Layout check passed'
+                                    : 'Layout checker: '
+                                        '${layoutIssues.length} item(s) to review',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                layoutIssues.isEmpty
+                                    ? 'No layout conflicts detected.'
+                                    : 'Expand to see what needs attention.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          _checkerExpanded
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_checkerExpanded && layoutIssues.isNotEmpty) ...[
+                  const Divider(height: 1),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: layoutIssues.map((issue) {
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.info_outline,
+                            size: 18,
+                          ),
+                          title: Text(
+                            issue,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           const Text(
-            'Add base cabinets, pantry and spacers first. Then add overhead cabinets. '
-            'Overhead height is calculated automatically using the selected top alignment and working clearance.',
+            'Add base cabinets, pantry and spacers first. Then add overhead '
+            'cabinets. Overhead height is calculated using the selected top '
+            'alignment and working clearance.',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 4),
           const Text(
-            'Long-press a cabinet in the drawing to remove it.',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey,
-            ),
+            'In Layout view, long-press a cabinet to remove it.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
-        ],
+          const SizedBox(height: 10),
+          ],
+        ),
       ),
     );
+  }
+
+  Widget _buildLayout(
+    BuildContext context, {
+    required double wallLength,
+    required double wallHeight,
+    required List<Map<String, dynamic>> cabinets,
+    required List<Map<String, dynamic>> floorCabinets,
+    required double clearance,
+    required String alignment,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight = (constraints.maxHeight - 40).clamp(120.0, 100000.0).toDouble();
+        final scale = (constraints.maxWidth - 48) / wallLength;
+        final drawingHeight = (wallHeight * scale).clamp(120.0, availableHeight).toDouble();
+        final actualScale = drawingHeight / wallHeight;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: wallLength * actualScale + 40,
+            height: constraints.maxHeight,
+            child: Center(
+              child: SizedBox(
+                width: wallLength * actualScale,
+                height: drawingHeight,
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: CustomPaint(painter: _WallPainter())),
+                    ...cabinets.map((cabinet) {
+                      final type = cabinet['type'] as String? ?? 'Base';
+                      final isOverhead = _isOverhead(cabinet);
+                      final pantryEnd = _pantryEnd(cabinets);
+                      final x = ((cabinet['x'] as num).toDouble() +
+                              (isOverhead ? pantryEnd : 0)) *
+                          actualScale;
+                      final width =
+                          (cabinet['width'] as num).toDouble() * actualScale;
+                      final baseTop = _baseTop(floorCabinets);
+                      final pantryTop = _pantryTop(cabinets);
+                      final overheadTop = alignment == 'pantry' && pantryTop > 0
+                          ? pantryTop
+                          : wallHeight;
+                      final cabinetHeight = isOverhead
+                          ? (overheadTop - baseTop - clearance)
+                              .clamp(1.0, wallHeight)
+                          : (cabinet['height'] as num).toDouble();
+                      final isSpacer = type == 'Spacer';
+                      final displayHeight = isSpacer
+                          ? baseTop * actualScale
+                          : cabinetHeight * actualScale;
+                      return Positioned(
+                        left: x,
+                        top: isOverhead
+                            ? drawingHeight - overheadTop * actualScale
+                            : null,
+                        bottom: isOverhead ? null : 0,
+                        width: width.clamp(0.0, wallLength * actualScale).toDouble(),
+                        height: displayHeight.clamp(1.0, drawingHeight).toDouble(),
+                        child: InkWell(
+                          onLongPress: () =>
+                              widget.onDeleteCabinet?.call(cabinet),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: isSpacer
+                                  ? Theme.of(context).colorScheme.tertiaryContainer
+                                  : Theme.of(context).colorScheme.primaryContainer,
+                              border: Border.all(
+                                color: isSpacer
+                                    ? Theme.of(context).colorScheme.tertiary
+                                    : Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                '${cabinet['name']}\n'
+                                '${cabinet['width']} mm\n'
+                                '${isSpacer ? 'Allocated space' : (isOverhead ? 'Overhead' : type)}',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 10),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+bool _isOverhead(Map<String, dynamic> cabinet) {
+  final type = cabinet['type'] as String? ?? 'Base';
+  return type == 'Overhead' || type == 'Wall';
+}
+
+double _pantryEnd(List<Map<String, dynamic>> cabinets) {
+  return cabinets
+      .where((item) => item['type'] == 'Tall pantry')
+      .fold<double>(0, (rightEdge, item) {
+    final end = (item['x'] as num).toDouble() +
+        (item['width'] as num).toDouble();
+    return end > rightEdge ? end : rightEdge;
+  });
+}
+
+double _baseTop(List<Map<String, dynamic>> cabinets) {
+  final top = cabinets.where((item) {
+    final type = item['type'] as String? ?? 'Base';
+    return type == 'Base' || type == 'Corner';
+  }).fold<double>(0, (value, item) {
+    final height = (item['height'] as num).toDouble();
+    return height > value ? height : value;
+  });
+  return top > 0 ? top : 720;
+}
+
+double _pantryTop(List<Map<String, dynamic>> cabinets) {
+  return cabinets
+      .where((item) => item['type'] == 'Tall pantry')
+      .fold<double>(0, (value, item) {
+    final height = (item['height'] as num).toDouble();
+    return height > value ? height : value;
+  });
+}
+
+class _TechnicalWallDrawing extends StatelessWidget {
+  const _TechnicalWallDrawing({
+    required this.wallLength,
+    required this.wallHeight,
+    required this.cabinets,
+    required this.clearance,
+    required this.alignment,
+  });
+
+  final double wallLength;
+  final double wallHeight;
+  final List<Map<String, dynamic>> cabinets;
+  final double clearance;
+  final String alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = ((constraints.maxWidth - 150) / wallLength)
+            .clamp(0.02, 1.0);
+        final heightScale = ((constraints.maxHeight - 150) / wallHeight)
+            .clamp(0.02, 1.0);
+        final actualScale = scale < heightScale ? scale : heightScale;
+        final drawingWidth = wallLength * actualScale + 120;
+        // Extra room below the wall for three clearly separated
+        // horizontal dimension levels.
+        final drawingHeight = wallHeight * actualScale + 175;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SingleChildScrollView(
+            child: SizedBox(
+              width: drawingWidth,
+              height: drawingHeight,
+              child: CustomPaint(
+                painter: _TechnicalWallPainter(
+                  wallLength: wallLength,
+                  wallHeight: wallHeight,
+                  cabinets: cabinets,
+                  clearance: clearance,
+                  alignment: alignment,
+                  scale: actualScale,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TechnicalWallPainter extends CustomPainter {
+  _TechnicalWallPainter({
+    required this.wallLength,
+    required this.wallHeight,
+    required this.cabinets,
+    required this.clearance,
+    required this.alignment,
+    required this.scale,
+  });
+
+  final double wallLength;
+  final double wallHeight;
+  final List<Map<String, dynamic>> cabinets;
+  final double clearance;
+  final String alignment;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 70.0;
+    const top = 35.0;
+    final wallWidth = wallLength * scale;
+    final wallH = wallHeight * scale;
+    final wallRect = Rect.fromLTWH(left, top, wallWidth, wallH);
+    final line = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    final thin = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    final fill = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+
+    canvas.drawRect(wallRect, line);
+    final baseHeight = _baseTop(cabinets);
+    final pantryHeight = _pantryTop(cabinets);
+    final pantryEnd = _pantryEnd(cabinets);
+    final overheadTop = alignment == 'pantry' && pantryHeight > 0
+        ? pantryHeight
+        : wallHeight;
+    final overheadBottom = baseHeight + clearance;
+
+    for (final cabinet in cabinets) {
+      final type = cabinet['type'] as String? ?? 'Base';
+      final overhead = _isOverhead(cabinet);
+      final spacer = type == 'Spacer';
+      final xMm = (cabinet['x'] as num).toDouble() +
+          (overhead ? pantryEnd : 0);
+      final widthMm = (cabinet['width'] as num).toDouble();
+      final heightMm = overhead
+          ? (overheadTop - overheadBottom).clamp(1.0, wallHeight)
+          : (spacer ? baseHeight : (cabinet['height'] as num).toDouble());
+      final bottomMm = overhead ? overheadBottom : 0.0;
+      final rect = Rect.fromLTWH(
+        left + xMm * scale,
+        top + (wallHeight - bottomMm - heightMm) * scale,
+        widthMm * scale,
+        heightMm * scale,
+      );
+      canvas.drawRect(rect, fill);
+      canvas.drawRect(rect, line);
+
+      final label = '${cabinet['name'] ?? type}\n'
+          '${widthMm.toStringAsFixed(0)} mm';
+      _drawText(
+        canvas,
+        label,
+        Offset(rect.center.dx, rect.center.dy),
+        fontSize: 10,
+        align: TextAlign.center,
+        maxWidth: (rect.width - 4).clamp(20.0, 180.0).toDouble(),
+      );
+
+      // Individual floor-cabinet and spacer widths share the first
+      // dimension row. Overhead widths remain identified inside their
+      // cabinet labels so they do not clutter the bottom measurements.
+      if (!overhead && type != 'Tall pantry') {
+        _drawHorizontalDimension(
+          canvas,
+          x1: rect.left,
+          x2: rect.right,
+          y: wallRect.bottom + 25,
+          label: widthMm.toStringAsFixed(0),
+          paint: thin,
+        );
+      }
+
+      // Pantry height is represented by the overall wall height. The
+      // vertical dimension in the gap is reserved for working clearance.
+      if (type != 'Tall pantry') {
+        _drawVerticalDimension(
+          canvas,
+          x: rect.right + 15,
+          y1: rect.top,
+          y2: rect.bottom,
+          label: heightMm.toStringAsFixed(0),
+          paint: thin,
+        );
+      }
+    }
+
+    // Second dimension row: show the major floor-level sections
+    // separately (pantry width and the complete base run width).
+    final floorCabinets = cabinets.where((cabinet) {
+      final type = cabinet['type'] as String? ?? 'Base';
+      return !_isOverhead(cabinet) && type != 'Tall pantry';
+    }).toList();
+
+    final floorRunEndMm = floorCabinets.fold<double>(
+      0,
+      (end, cabinet) {
+        final cabinetEnd =
+            (cabinet['x'] as num).toDouble() +
+            (cabinet['width'] as num).toDouble();
+        return cabinetEnd > end ? cabinetEnd : end;
+      },
+    );
+
+    if (pantryEnd > 0) {
+      _drawHorizontalDimension(
+        canvas,
+        x1: wallRect.left,
+        x2: left + pantryEnd * scale,
+        y: wallRect.bottom + 65,
+        label: 'PANTRY ${pantryEnd.toStringAsFixed(0)}',
+        paint: thin,
+      );
+    }
+
+    final baseRunWidthMm =
+        (floorRunEndMm - pantryEnd).clamp(0.0, wallLength).toDouble();
+    if (baseRunWidthMm > 0) {
+      _drawHorizontalDimension(
+        canvas,
+        x1: left + pantryEnd * scale,
+        x2: left + floorRunEndMm * scale,
+        y: wallRect.bottom + 65,
+        label: 'BASE RUN ${baseRunWidthMm.toStringAsFixed(0)}',
+        paint: thin,
+      );
+    }
+
+    // Third dimension row: overall wall width, kept separate from
+    // individual and grouped cabinet measurements.
+    _drawHorizontalDimension(
+      canvas,
+      x1: wallRect.left,
+      x2: wallRect.right,
+      y: wallRect.bottom + 110,
+      label: 'OVERALL ${wallLength.toStringAsFixed(0)} mm',
+      paint: line,
+    );
+    _drawVerticalDimension(
+      canvas,
+      x: wallRect.left - 35,
+      y1: wallRect.top,
+      y2: wallRect.bottom,
+      label: '${wallHeight.toStringAsFixed(0)} mm',
+      paint: line,
+    );
+
+    // Show working clearance as a vertical dimension in the open space
+    // between the pantry and the cabinet run. Do not draw a horizontal
+    // clearance line across the wall, as it visually cuts through the pantry.
+    if (cabinets.any(_isOverhead) && clearance > 0) {
+      final clearanceTopY =
+          top + (wallHeight - overheadBottom) * scale;
+      final clearanceBottomY =
+          top + (wallHeight - baseHeight) * scale;
+      final clearanceX = left + pantryEnd * scale + 15;
+      _drawVerticalDimension(
+        canvas,
+        x: clearanceX,
+        y1: clearanceTopY,
+        y2: clearanceBottomY,
+        label: clearance.toStringAsFixed(0),
+        paint: thin,
+      );
+    }
+
+    _drawText(
+      canvas,
+      'FRONT ELEVATION — ALL DIMENSIONS IN mm',
+      Offset(left + wallWidth / 2, 15),
+      fontSize: 11,
+      align: TextAlign.center,
+      maxWidth: wallWidth + 100,
+    );
+  }
+
+  void _drawHorizontalDimension(
+    Canvas canvas, {
+    required double x1,
+    required double x2,
+    required double y,
+    required String label,
+    required Paint paint,
+  }) {
+    canvas.drawLine(Offset(x1, y), Offset(x2, y), paint);
+    const arrow = 4.0;
+    canvas.drawLine(Offset(x1, y), Offset(x1 + arrow, y - arrow), paint);
+    canvas.drawLine(Offset(x1, y), Offset(x1 + arrow, y + arrow), paint);
+    canvas.drawLine(Offset(x2, y), Offset(x2 - arrow, y - arrow), paint);
+    canvas.drawLine(Offset(x2, y), Offset(x2 - arrow, y + arrow), paint);
+    _drawText(
+      canvas,
+      label,
+      Offset((x1 + x2) / 2, y - 8),
+      fontSize: 9,
+      align: TextAlign.center,
+      maxWidth: (x2 - x1).abs().clamp(30.0, 250.0).toDouble(),
+    );
+    canvas.drawLine(Offset(x1, y - 5), Offset(x1, y + 5), paint);
+    canvas.drawLine(Offset(x2, y - 5), Offset(x2, y + 5), paint);
+  }
+
+  void _drawVerticalDimension(
+    Canvas canvas, {
+    required double x,
+    required double y1,
+    required double y2,
+    required String label,
+    required Paint paint,
+  }) {
+    canvas.drawLine(Offset(x, y1), Offset(x, y2), paint);
+    const arrow = 4.0;
+    canvas.drawLine(Offset(x, y1), Offset(x - arrow, y1 + arrow), paint);
+    canvas.drawLine(Offset(x, y1), Offset(x + arrow, y1 + arrow), paint);
+    canvas.drawLine(Offset(x, y2), Offset(x - arrow, y2 - arrow), paint);
+    canvas.drawLine(Offset(x, y2), Offset(x + arrow, y2 - arrow), paint);
+    // Vertical dimensions use vertically oriented text, following the
+    // direction of the dimension line. Rotate the label around its centre
+    // so it remains readable alongside the measured height.
+    final labelPainter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Colors.black,
+          fontSize: 9,
+          height: 1.15,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 90);
+
+    final labelCenter = Offset(x + 9, (y1 + y2) / 2);
+    canvas.save();
+    canvas.translate(labelCenter.dx, labelCenter.dy);
+    canvas.rotate(-math.pi / 2);
+    labelPainter.paint(
+      canvas,
+      Offset(-labelPainter.width / 2, -labelPainter.height / 2),
+    );
+    canvas.restore();
+    canvas.drawLine(Offset(x - 5, y1), Offset(x + 5, y1), paint);
+    canvas.drawLine(Offset(x - 5, y2), Offset(x + 5, y2), paint);
+  }
+
+  void _drawText(
+    Canvas canvas,
+    String text,
+    Offset center, {
+    required double fontSize,
+    required TextAlign align,
+    required double maxWidth,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: Colors.black,
+          fontSize: fontSize,
+          height: 1.15,
+        ),
+      ),
+      textAlign: align,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: maxWidth);
+    painter.paint(
+      canvas,
+      Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TechnicalWallPainter oldDelegate) {
+    return oldDelegate.wallLength != wallLength ||
+        oldDelegate.wallHeight != wallHeight ||
+        oldDelegate.clearance != clearance ||
+        oldDelegate.alignment != alignment ||
+        oldDelegate.scale != scale ||
+        oldDelegate.cabinets != cabinets;
   }
 }
 
@@ -1443,26 +2009,16 @@ class _WallPainter extends CustomPainter {
       ..color = Colors.blueGrey
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-
     canvas.drawRect(Offset.zero & size, border);
-
     final guide = Paint()
       ..color = Colors.black12
       ..strokeWidth = 1;
-
     for (var i = 1; i < 4; i++) {
       final y = size.height * i / 4;
-
-      canvas.drawLine(
-        Offset(0, y),
-        Offset(size.width, y),
-        guide,
-      );
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
-  }
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
