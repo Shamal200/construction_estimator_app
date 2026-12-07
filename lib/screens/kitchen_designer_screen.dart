@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../providers/auth_provider.dart';
+import 'cabinet_component_generator_screen.dart';
 
 class KitchenDesignerScreen extends StatefulWidget {
   const KitchenDesignerScreen({super.key});
@@ -424,6 +425,22 @@ class _KitchenProjectEditorScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text('Kitchen layout'),
+        actions: [
+          IconButton(
+            tooltip: 'Generate carcass cutting list',
+            icon: const Icon(Icons.content_cut),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CabinetComponentGeneratorScreen(
+                    businessId: widget.businessId,
+                    projectId: widget.projectId,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: StreamBuilder<
           DocumentSnapshot<Map<String, dynamic>>>(
