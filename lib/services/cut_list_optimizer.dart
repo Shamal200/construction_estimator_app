@@ -1,4 +1,9 @@
 
+enum CuttingMethod {
+  crossCutFirst,
+  ripCutFirst,
+}
+
 class CutListOptimizer {
   static CutOptimizationResult optimize({
     required String materialName,
@@ -20,11 +25,12 @@ class CutListOptimizer {
       throw ArgumentError('Saw kerf must be between 0 and 10 mm.');
     }
 
-    if (minimumReusableOffcut < 0) {
+    if (!minimumReusableOffcut.isFinite ||
+        minimumReusableOffcut < 0) {
       throw ArgumentError('Minimum offcut size cannot be negative.');
     }
 
-    final expandedPanels = <_WorkingPanel>[];
+    final expanded = <_WorkingPanel>[];
 
     for (final input in panels) {
       if (!input.length.isFinite ||
@@ -36,248 +42,378 @@ class CutListOptimizer {
       }
 
       for (var i = 0; i < input.quantity; i++) {
-        expandedPanels.add(
+        expanded.add(
           _WorkingPanel(
             name: input.name,
             length: input.length,
             width: input.width,
-            sourceIndex: i + 1,
           ),
         );
       }
     }
 
-    // Larger panels are processed first.
-    expandedPanels.sort((a, b) {
-      final areaComparison =
-          (b.length * b.width).compareTo(a.length * a.width);
+    if (expanded.isEmpty) {
+      return _buildResult(
+        materialName: materialName,
+        sheetLength: sheetLength,
+        sheetWidth: sheetWidth,
+        sheetCost: sheetCost,
+        sheets: [],
+        unfitted: [],
+        kerf: kerf,
+      );
+    }
 
-      if (areaComparison != 0) return areaComparison;
+    // Compare both two-stage cutting directions.
+    final crossCutPlan = _buildPlan(
+      panels: expanded,
+      sheetLength: sheetLength,
+      sheetWidth: sheetWidth,
+      kerf: kerf,
+      method: CuttingMethod.crossCutFirst,
+      minimumReusableOffcut: minimumReusableOffcut,
+    );
 
-      return b.length.compareTo(a.length);
-    });
+    final ripCutPlan = _buildPlan(
+      panels: expanded,
+      sheetLength: sheetLength,
+      sheetWidth: sheetWidth,
+      kerf: kerf,
+      method: CuttingMethod.ripCutFirst,
+      minimumReusableOffcut: minimumReusableOffcut,
+    );
+
+    // Fewer sheets wins. Cross-cut-first wins a tie.
+    final selected = ripCutPlan.sheets.length <
+            crossCutPlan.sheets.length
+        ? ripCutPlan
+        : crossCutPlan;
+
+    return _buildResult(
+      materialName: materialName,
+      sheetLength: sheetLength,
+      sheetWidth: sheetWidth,
+      sheetCost: sheetCost,
+      sheets: selected.sheets,
+      unfitted: selected.unfitted,
+      kerf: kerf,
+    );
+  }
+
+  static _Plan _buildPlan({
+    required List<_WorkingPanel> panels,
+    required double sheetLength,
+    required double sheetWidth,
+    required double kerf,
+    required CuttingMethod method,
+    required double minimumReusableOffcut,
+  }) {
+    // Cross-cut-first: strips run along the sheet length.
+    // Rip-cut-first: strips run along the sheet width.
+    final transpose = method == CuttingMethod.ripCutFirst;
+
+    final workingLength = transpose ? sheetWidth : sheetLength;
+    final workingWidth = transpose ? sheetLength : sheetWidth;
+
+    final sorted = List<_WorkingPanel>.from(panels)
+      ..sort((a, b) {
+        final area = (b.length * b.width)
+            .compareTo(a.length * a.width);
+        if (area != 0) return area;
+
+        final longest = b.length.compareTo(a.length);
+        if (longest != 0) return longest;
+
+        return b.width.compareTo(a.width);
+      });
 
     final sheets = <OptimizedSheet>[];
     final unfitted = <UnfittedPanel>[];
-    var globalCutNumber = 0;
+    var cutNumber = 0;
 
-    for (final panel in expandedPanels) {
-      final canFitNormal =
-          panel.length <= sheetLength &&
-          panel.width <= sheetWidth;
+    for (final panel in sorted) {
+      final orientations = <_Orientation>[
+        _Orientation(
+          length: panel.length,
+          width: panel.width,
+          rotated: false,
+        ),
+        _Orientation(
+          length: panel.width,
+          width: panel.length,
+          rotated: true,
+        ),
+      ];
 
-      final canFitRotated =
-          panel.width <= sheetLength &&
-          panel.length <= sheetWidth;
+      _ShelfChoice? best;
 
-      if (!canFitNormal && !canFitRotated) {
-        unfitted.add(
-          UnfittedPanel(
-            name: panel.name,
-            length: panel.length,
-            width: panel.width,
-          ),
-        );
-        continue;
-      }
+      // Try placing the panel in an existing strip.
+      for (var s = 0; s < sheets.length; s++) {
+        final sheet = sheets[s];
 
-      _PlacementChoice? bestChoice;
+        for (var r = 0; r < sheet._shelves.length; r++) {
+          final shelf = sheet._shelves[r];
 
-      // First try all available spaces in existing sheets.
-      for (var sheetIndex = 0;
-          sheetIndex < sheets.length;
-          sheetIndex++) {
-        final sheet = sheets[sheetIndex];
+          for (final orientation in orientations) {
+            final panelLength = orientation.length;
+            final panelWidth = orientation.width;
 
-        for (var rectIndex = 0;
-            rectIndex < sheet._availableRects.length;
-            rectIndex++) {
-          final rect = sheet._availableRects[rectIndex];
-
-          for (final rotated in [false, true]) {
-            final cutLength =
-                rotated ? panel.width : panel.length;
-            final cutWidth =
-                rotated ? panel.length : panel.width;
-
-            if (cutLength > rect.length ||
-                cutWidth > rect.width) {
+            if (panelLength + (shelf.placements.isEmpty ? 0 : kerf) >
+                    shelf.remainingLength ||
+                panelWidth > shelf.width) {
               continue;
             }
 
-            final waste =
-                rect.length * rect.width -
-                cutLength * cutWidth;
+            final unusedLength =
+                shelf.remainingLength - panelLength -
+                    (shelf.placements.isEmpty ? 0 : kerf);
 
-            final choice = _PlacementChoice(
-              sheetIndex: sheetIndex,
-              rectIndex: rectIndex,
-              rotated: rotated,
-              cutLength: cutLength,
-              cutWidth: cutWidth,
-              waste: waste,
+            final unusedWidth = shelf.width - panelWidth;
+
+            final score = unusedLength * shelf.width +
+                unusedWidth * panelLength;
+
+            final choice = _ShelfChoice(
+              sheetIndex: s,
+              shelfIndex: r,
+              orientation: orientation,
+              score: score,
+              newShelf: false,
             );
 
-            if (bestChoice == null ||
-                choice.waste < bestChoice.waste) {
-              bestChoice = choice;
+            if (best == null || choice.score < best.score) {
+              best = choice;
             }
           }
         }
       }
 
-      // If no existing space fits, open a new sheet.
-      if (bestChoice == null) {
-        final sheet = OptimizedSheet(
-          sheetNumber: sheets.length + 1,
-          sheetLength: sheetLength,
-          sheetWidth: sheetWidth,
-        );
+      // Try opening a new strip on an existing sheet.
+      if (best == null) {
+        for (var s = 0; s < sheets.length; s++) {
+          final sheet = sheets[s];
+          final usedWidth = sheet._shelves.fold<double>(
+            0,
+            (sum, shelf) => sum + shelf.width + kerf,
+          );
 
-        sheet._availableRects.add(
-          _AvailableRect(
-            x: 0,
-            y: 0,
-            length: sheetLength,
-            width: sheetWidth,
-          ),
-        );
+          final remainingWidth = workingWidth - usedWidth;
 
-        sheets.add(sheet);
+          for (final orientation in orientations) {
+            if (orientation.length > workingLength ||
+                orientation.width > remainingWidth) {
+              continue;
+            }
 
-        final newSheetIndex = sheets.length - 1;
-        final rect = sheets[newSheetIndex]._availableRects.first;
+            final score =
+                (workingLength - orientation.length) *
+                    orientation.width;
 
-        for (final rotated in [false, true]) {
-          final cutLength =
-              rotated ? panel.width : panel.length;
-          final cutWidth =
-              rotated ? panel.length : panel.width;
-
-          if (cutLength <= rect.length &&
-              cutWidth <= rect.width) {
-            final choice = _PlacementChoice(
-              sheetIndex: newSheetIndex,
-              rectIndex: 0,
-              rotated: rotated,
-              cutLength: cutLength,
-              cutWidth: cutWidth,
-              waste:
-                  rect.length * rect.width -
-                  cutLength * cutWidth,
+            final choice = _ShelfChoice(
+              sheetIndex: s,
+              shelfIndex: -1,
+              orientation: orientation,
+              score: score,
+              newShelf: true,
             );
 
-            if (bestChoice == null ||
-                choice.waste < bestChoice.waste) {
-              bestChoice = choice;
+            if (best == null || choice.score < best.score) {
+              best = choice;
             }
           }
         }
       }
 
-      if (bestChoice == null) {
-        unfitted.add(
-          UnfittedPanel(
-            name: panel.name,
-            length: panel.length,
-            width: panel.width,
-          ),
-        );
-        continue;
-      }
+      // If necessary, open a new sheet.
+      if (best == null) {
+        for (final orientation in orientations) {
+          if (orientation.length > workingLength ||
+              orientation.width > workingWidth) {
+            continue;
+          }
 
-      final choice = bestChoice;
-      final sheet = sheets[choice.sheetIndex];
+          final score =
+              (workingLength - orientation.length) *
+                  orientation.width;
 
-      final availableRect =
-          sheet._availableRects.removeAt(choice.rectIndex);
+          final choice = _ShelfChoice(
+            sheetIndex: sheets.length,
+            shelfIndex: -1,
+            orientation: orientation,
+            score: score,
+            newShelf: true,
+          );
 
-      globalCutNumber++;
+          if (best == null || choice.score < best.score) {
+            best = choice;
+          }
+        }
 
-      // Record the exact panel position on the sheet.
-      final placement = CutPlacement(
-        cutNumber: globalCutNumber,
-        panelName: panel.name,
-        x: availableRect.x,
-        y: availableRect.y,
-        length: choice.cutLength,
-        width: choice.cutWidth,
-        rotated: choice.rotated,
-      );
-
-      sheet.placements.add(placement);
-
-      // Crosscut-first split:
-      // 1. Keep the long remainder along the length.
-      // 2. Keep the remaining section beside the panel.
-      final remainingLength =
-          availableRect.length - choice.cutLength - kerf;
-
-      final remainingWidth =
-          availableRect.width - choice.cutWidth - kerf;
-
-      if (remainingLength > 0 &&
-          availableRect.width > 0) {
-        sheet._availableRects.add(
-          _AvailableRect(
-            x: availableRect.x + choice.cutLength + kerf,
-            y: availableRect.y,
-            length: remainingLength,
-            width: availableRect.width,
-          ),
-        );
-      }
-
-      if (remainingWidth > 0 &&
-          choice.cutLength > 0) {
-        sheet._availableRects.add(
-          _AvailableRect(
-            x: availableRect.x,
-            y: availableRect.y + choice.cutWidth + kerf,
-            length: choice.cutLength,
-            width: remainingWidth,
-          ),
-        );
-      }
-    }
-
-    // Convert remaining rectangles into reusable offcuts.
-    for (final sheet in sheets) {
-      for (final rect in sheet._availableRects) {
-        if (rect.length >= minimumReusableOffcut &&
-            rect.width >= minimumReusableOffcut) {
-          sheet.offcuts.add(
-            SheetOffcut(
-              x: rect.x,
-              y: rect.y,
-              length: rect.length,
-              width: rect.width,
+        if (best != null) {
+          sheets.add(
+            OptimizedSheet(
+              sheetNumber: sheets.length + 1,
+              sheetLength: sheetLength,
+              sheetWidth: sheetWidth,
             ),
           );
         }
       }
+
+      if (best == null) {
+        unfitted.add(
+          UnfittedPanel(
+            name: panel.name,
+            length: panel.length,
+            width: panel.width,
+          ),
+        );
+        continue;
+      }
+
+      final sheet = sheets[best.sheetIndex];
+
+      if (best.newShelf) {
+        final usedWidth = sheet._shelves.fold<double>(
+          0,
+          (sum, shelf) => sum + shelf.width + kerf,
+        );
+
+        sheet._shelves.add(
+          _CutShelf(
+            start: usedWidth,
+            width: best.orientation.width,
+            remainingLength: workingLength,
+          ),
+        );
+        best.shelfIndex = sheet._shelves.length - 1;
+      }
+
+      final shelf = sheet._shelves[best.shelfIndex];
+
+      final x = shelf.usedLength;
+      final y = shelf.start;
+
+      final panelLength = best.orientation.length;
+      final panelWidth = best.orientation.width;
+
+      cutNumber++;
+
+      final placement = transpose
+          ? CutPlacement(
+              cutNumber: cutNumber,
+              panelName: panel.name,
+              x: y,
+              y: x,
+              length: panelWidth,
+              width: panelLength,
+              rotated: !best.orientation.rotated,
+            )
+          : CutPlacement(
+              cutNumber: cutNumber,
+              panelName: panel.name,
+              x: x,
+              y: y,
+              length: panelLength,
+              width: panelWidth,
+              rotated: best.orientation.rotated,
+            );
+
+      sheet.placements.add(placement);
+      shelf.placements.add(placement);
+
+      shelf.usedLength += panelLength +
+          (shelf.placements.length > 1 ? kerf : 0);
+
+      shelf.remainingLength =
+          workingLength - shelf.usedLength;
     }
 
+    // Record reusable rectangular offcuts.
+    for (final sheet in sheets) {
+      for (final shelf in sheet._shelves) {
+        final remainingLength =
+            workingLength - shelf.usedLength;
+
+        if (remainingLength >= minimumReusableOffcut &&
+            shelf.width >= minimumReusableOffcut) {
+          final offcut = transpose
+              ? SheetOffcut(
+                  x: shelf.start,
+                  y: shelf.usedLength,
+                  length: shelf.width,
+                  width: remainingLength,
+                )
+              : SheetOffcut(
+                  x: shelf.usedLength,
+                  y: shelf.start,
+                  length: remainingLength,
+                  width: shelf.width,
+                );
+
+          sheet.offcuts.add(offcut);
+        }
+      }
+
+      final usedWidth = sheet._shelves.fold<double>(
+        0,
+        (sum, shelf) => sum + shelf.width + kerf,
+      );
+
+      final remainingWidth = workingWidth - usedWidth;
+
+      if (remainingWidth >= minimumReusableOffcut &&
+          workingLength >= minimumReusableOffcut) {
+        final offcut = transpose
+            ? SheetOffcut(
+                x: usedWidth,
+                y: 0,
+                length: remainingWidth,
+                width: workingLength,
+              )
+            : SheetOffcut(
+                x: 0,
+                y: usedWidth,
+                length: workingLength,
+                width: remainingWidth,
+              );
+
+        sheet.offcuts.add(offcut);
+      }
+
+      sheet.cuttingMethod = method;
+      sheet.firstStageDescription =
+          method == CuttingMethod.crossCutFirst
+              ? 'Cross-cut the board into strips first, then rip each strip.'
+              : 'Rip the board into strips first, then cross-cut each strip.';
+    }
+
+    return _Plan(sheets: sheets, unfitted: unfitted);
+  }
+
+  static CutOptimizationResult _buildResult({
+    required String materialName,
+    required double sheetLength,
+    required double sheetWidth,
+    required double? sheetCost,
+    required List<OptimizedSheet> sheets,
+    required List<UnfittedPanel> unfitted,
+    required double kerf,
+  }) {
     final totalSheetArea =
         sheets.length * sheetLength * sheetWidth;
 
     final usedPanelArea = sheets.fold<double>(
       0,
-      (sum, sheet) =>
-          sum +
-          sheet.placements.fold<double>(
-            0,
-            (panelSum, placement) =>
-                panelSum + placement.length * placement.width,
-          ),
+      (sum, sheet) => sum + sheet.usedArea,
     );
 
-    final double wasteArea =
-    (totalSheetArea - usedPanelArea).clamp(0.0, double.infinity);
+    final wasteArea =
+        (totalSheetArea - usedPanelArea).clamp(0.0, double.infinity);
 
     final wastePercentage = totalSheetArea == 0
         ? 0.0
-        : (wasteArea / totalSheetArea) * 100;
+        : wasteArea / totalSheetArea * 100;
 
     return CutOptimizationResult(
       materialName: materialName,
@@ -361,8 +497,10 @@ class OptimizedSheet {
 
   final List<CutPlacement> placements = [];
   final List<SheetOffcut> offcuts = [];
+  final List<_CutShelf> _shelves = [];
 
-  final List<_AvailableRect> _availableRects = [];
+  CuttingMethod? cuttingMethod;
+  String firstStageDescription = '';
 
   double get usedArea => placements.fold<double>(
         0,
@@ -384,11 +522,8 @@ class CutPlacement {
 
   final int cutNumber;
   final String panelName;
-
-  // Position measured from the top-left corner of the sheet.
   final double x;
   final double y;
-
   final double length;
   final double width;
   final bool rotated;
@@ -428,43 +563,61 @@ class _WorkingPanel {
     required this.name,
     required this.length,
     required this.width,
-    required this.sourceIndex,
   });
 
   final String name;
   final double length;
   final double width;
-  final int sourceIndex;
 }
 
-class _AvailableRect {
-  const _AvailableRect({
-    required this.x,
-    required this.y,
+class _Orientation {
+  const _Orientation({
     required this.length,
     required this.width,
+    required this.rotated,
   });
 
-  final double x;
-  final double y;
   final double length;
   final double width;
+  final bool rotated;
 }
 
-class _PlacementChoice {
-  const _PlacementChoice({
+class _CutShelf {
+  _CutShelf({
+    required this.start,
+    required this.width,
+    required this.remainingLength,
+  });
+
+  final double start;
+  final double width;
+  double remainingLength;
+  double usedLength = 0;
+  final List<CutPlacement> placements = [];
+}
+
+class _ShelfChoice {
+  _ShelfChoice({
     required this.sheetIndex,
-    required this.rectIndex,
-    required this.rotated,
-    required this.cutLength,
-    required this.cutWidth,
-    required this.waste,
+    required this.shelfIndex,
+    required this.orientation,
+    required this.score,
+    required this.newShelf,
   });
 
   final int sheetIndex;
-  final int rectIndex;
-  final bool rotated;
-  final double cutLength;
-  final double cutWidth;
-  final double waste;
+  int shelfIndex;
+  final _Orientation orientation;
+  final double score;
+  final bool newShelf;
+}
+
+class _Plan {
+  const _Plan({
+    required this.sheets,
+    required this.unfitted,
+  });
+
+  final List<OptimizedSheet> sheets;
+  final List<UnfittedPanel> unfitted;
 }
