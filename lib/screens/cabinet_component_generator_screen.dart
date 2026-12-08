@@ -1,4 +1,4 @@
-
+import '../services/kitchen_pdf_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -37,6 +37,7 @@ class _CabinetComponentGeneratorScreenState
   String? _error;
 
   String _projectName = 'Kitchen project';
+  double _clearance = 600;
   String? _mainBoardId;
   String? _backBoardId;
 
@@ -86,6 +87,7 @@ class _CabinetComponentGeneratorScreenState
       );
 
       _projectName = data['name']?.toString() ?? 'Kitchen project';
+      _clearance = (design['clearance'] as num?)?.toDouble() ?? 600;
 
       _mainBoardId = settings['mainBoardId']?.toString();
       _backBoardId = settings['backBoardId']?.toString();
@@ -427,6 +429,27 @@ class _CabinetComponentGeneratorScreenState
     return 'FJD ${value.toStringAsFixed(2)}';
   }
 
+  Future<void> _exportKitchenPdf() async {
+    if (_mainPlan == null || _allCabinetCuts.isEmpty) {
+      _message('Generate the cutting list first.');
+      return;
+    }
+
+    try {
+      await KitchenPdfService.generate(
+        projectName: _projectName,
+        walls: _walls,
+        clearance: _clearance,
+        cabinetCuts: _allCabinetCuts,
+        wallCuts: _wallCuts,
+        mainPlan: _mainPlan!,
+        backPlan: _backPlan,
+      );
+    } catch (error) {
+      _message('PDF generation failed: $error');
+    }
+  }
+
   void _message(String message) {
     if (!mounted) return;
 
@@ -443,6 +466,13 @@ class _CabinetComponentGeneratorScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text('Carcass component generator'),
+        actions: [
+          IconButton(
+            tooltip: 'Generate Kitchen PDF',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: _mainPlan == null ? null : _exportKitchenPdf,
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
