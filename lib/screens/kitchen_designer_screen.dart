@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../providers/auth_provider.dart';
 import 'cabinet_component_generator_screen.dart';
+import '../widgets/kitchen_floor_plan_widget.dart';
 
 class KitchenDesignerScreen extends StatefulWidget {
   const KitchenDesignerScreen({super.key});
@@ -368,6 +369,60 @@ class _KitchenProjectEditorScreenState
     });
   }
 
+  Future<void> _saveFloorPlan(
+    Map<String, dynamic> floorPlan,
+  ) async {
+    final document = await _projectRef.get();
+    final existing = Map<String, dynamic>.from(
+      document.data()?['kitchenDesign'] as Map? ?? const {},
+    );
+
+    await _projectRef.update({
+      'kitchenDesign': {
+        ...existing,
+        'version': 1,
+        'units': 'mm',
+        'floorPlan': floorPlan,
+      },
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<void> _assignWallToSide(
+    Map<String, dynamic> wall,
+    String? side,
+  ) async {
+    final walls = await _readWalls();
+    final index = walls.indexWhere((item) => item['id'] == wall['id']);
+    if (index == -1) return;
+
+    if (side != null) {
+      final alreadyUsed = walls.any((item) =>
+          item['id'] != wall['id'] && item['side'] == side);
+      if (alreadyUsed) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Side $side is already assigned to another wall.')),
+          );
+        }
+        return;
+      }
+    }
+
+    walls[index] = {...walls[index], 'side': side};
+    await _saveWalls(walls);
+    if (side != null && mounted) {
+      setState(() => _selectedWallId = walls[index]['id'] as String?);
+    }
+  }
+
+  String? _sideForWall(List<Map<String, dynamic>> walls, String side) {
+    for (final wall in walls) {
+      if (wall['side'] == side) return wall['id'] as String?;
+    }
+    return null;
+  }
+
   Future<void> _saveOverheadAlignment(
     Map<String, dynamic> wall,
     String alignment,
@@ -503,6 +558,7 @@ class _KitchenProjectEditorScreenState
                 onAdd: _addWall,
                 onEdit: _editWall,
                 onDelete: _deleteWall,
+                onAssignSide: _assignWallToSide,
               );
 
               final clearance =
@@ -530,28 +586,83 @@ class _KitchenProjectEditorScreenState
                         ),
               );
 
-              if (wide) {
-                return Row(
-                  children: [
-                    SizedBox(
-                      width: 300,
-                      child: wallPanel,
-                    ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: elevation),
-                  ],
-                );
+              final floorPlan = Map<String, dynamic>.from(
+                design['floorPlan'] as Map? ?? const {},
+              );
+              final activeSides = <String>{
+                ...((floorPlan['activeSides'] as List?)?.whereType<String>() ?? const <String>[]),
+              };
+              final sideLengths = Map<String, dynamic>.from(
+                floorPlan['sideLengths'] as Map? ?? const {},
+              );
+              for (final wall in walls) {
+                final side = wall['side'] as String?;
+                if (side != null && const ['A', 'B', 'C', 'D'].contains(side)) {
+                  activeSides.add(side);
+                  final length = wall['length'];
+                  if (length is num) sideLengths[side] = length;
+                }
               }
+              floorPlan['activeSides'] = activeSides.toList();
+              floorPlan['sideLengths'] = sideLengths;
+              final selectedSide = selectedWall?['side'] as String?;
 
-              return Column(
-                children: [
-                  SizedBox(
-                    height: 230,
-                    child: wallPanel,
-                  ),
-                  const Divider(height: 1),
-                  Expanded(child: elevation),
-                ],
+              final wallEditor = SizedBox(
+                height: wide ? 680 : 850,
+                child: wide
+                    ? Row(
+                        children: [
+                          SizedBox(
+                            width: 300,
+                            child: wallPanel,
+                          ),
+                          const VerticalDivider(width: 1),
+                          Expanded(child: elevation),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          SizedBox(
+                            height: 230,
+                            child: wallPanel,
+                          ),
+                          const Divider(height: 1),
+                          Expanded(child: elevation),
+                        ],
+                      ),
+              );
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: KitchenFloorPlanWidget(
+                          initialLayout: floorPlan,
+                          walls: walls,
+                          selectedSide: selectedSide,
+                          onSideSelected: (side) {
+                            final wallId = _sideForWall(walls, side);
+                            if (wallId != null) {
+                              setState(() => _selectedWallId = wallId);
+                            } else if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('No wall is assigned to side $side yet. Assign it in the Kitchen walls list.')),
+                              );
+                            }
+                          },
+                          onLayoutChanged: _saveFloorPlan,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    wallEditor,
+                  ],
+                ),
               );
             },
           );
@@ -566,16 +677,31 @@ class _KitchenProjectEditorScreenState
     if (result == null) return;
 
     final walls = await _readWalls();
+    const sides = ['A', 'B', 'C', 'D'];
+    final usedSides = walls.map((wall) => wall['side']).whereType<String>().toSet();
+    final availableSides = sides.where((side) => !usedSides.contains(side)).toList();
 
+    if (availableSides.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('All four floor-plan sides are already assigned. Remove or unassign a wall before adding another.')),
+        );
+      }
+      return;
+    }
+
+    final newWallId = const Uuid().v4();
     walls.add({
-      'id': const Uuid().v4(),
+      'id': newWallId,
       'name': result.name,
+      'side': availableSides.first,
       'length': result.length,
       'height': result.height,
       'cabinets': <Map<String, dynamic>>[],
     });
 
     await _saveWalls(walls);
+    if (mounted) setState(() => _selectedWallId = newWallId);
   }
 
   Future<void> _editWall(
@@ -1063,6 +1189,7 @@ class _WallsPanel extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onDelete,
+    required this.onAssignSide,
   });
 
   final List<Map<String, dynamic>> walls;
@@ -1071,6 +1198,7 @@ class _WallsPanel extends StatelessWidget {
   final VoidCallback onAdd;
   final ValueChanged<Map<String, dynamic>> onEdit;
   final ValueChanged<Map<String, dynamic>> onDelete;
+  final void Function(Map<String, dynamic> wall, String? side) onAssignSide;
 
   @override
   Widget build(BuildContext context) {
@@ -1111,9 +1239,36 @@ class _WallsPanel extends StatelessWidget {
                       title: Text(
                         wall['name'] as String? ?? 'Wall',
                       ),
-                      subtitle: Text(
-                        '${wall['length']} × '
-                        '${wall['height']} mm',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${wall['length']} × ${wall['height']} mm'),
+                          const SizedBox(height: 4),
+                          DropdownButton<String?>(
+                            isDense: true,
+                            value: (wall['side'] as String?) ?? '',
+                            hint: const Text('Assign floor-plan side'),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: '',
+                                child: Text('Unassigned'),
+                              ),
+                              ...['A', 'B', 'C', 'D'].where((side) =>
+                                  (side == wall['side'] ||
+                                      !walls.any((other) =>
+                                          other['id'] != wall['id'] && other['side'] == side)))
+                                  .map((side) => DropdownMenuItem<String?>(
+                                        value: side,
+                                        child: Text('Side $side'),
+                                      )),
+                            ],
+                            onChanged: (side) => onAssignSide(
+                              wall,
+                              side == null || side.isEmpty ? null : side,
+                            ),
+                          ),
+                        ],
                       ),
                       onTap: () => onSelect(id),
                       trailing: PopupMenuButton<String>(

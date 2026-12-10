@@ -5,10 +5,16 @@ class KitchenFloorPlanWidget extends StatefulWidget {
   const KitchenFloorPlanWidget({
     super.key,
     this.initialLayout,
+    this.walls = const [],
+    this.selectedSide,
+    this.onSideSelected,
     required this.onLayoutChanged,
   });
 
   final Map<String, dynamic>? initialLayout;
+  final List<Map<String, dynamic>> walls;
+  final String? selectedSide;
+  final ValueChanged<String>? onSideSelected;
   final ValueChanged<Map<String, dynamic>> onLayoutChanged;
 
   @override
@@ -65,6 +71,31 @@ class _KitchenFloorPlanWidgetState
           (island['x'] as num?)?.toDouble() ?? 0.5;
       _islandY =
           (island['y'] as num?)?.toDouble() ?? 0.5;
+      _islandRotated = island['rotated'] == true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant KitchenFloorPlanWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final initial = widget.initialLayout ?? {};
+    _sideLengths = {
+      for (final side in _sideNames)
+        side: ((initial['sideLengths'] as Map?)?[side] as num?)?.toDouble() ?? 3000,
+    };
+    _activeSides = Set<String>.from(
+      (initial['activeSides'] as List?)?.whereType<String>() ?? const ['A', 'D'],
+    );
+    _selectedShape = initial['shape'] as String? ?? 'L-shaped';
+
+    final island = initial['island'] as Map?;
+    if (island != null) {
+      _islandEnabled = island['enabled'] == true;
+      _islandWidth = (island['width'] as num?)?.toDouble() ?? 1800;
+      _islandDepth = (island['depth'] as num?)?.toDouble() ?? 900;
+      _islandX = (island['x'] as num?)?.toDouble() ?? 0.5;
+      _islandY = (island['y'] as num?)?.toDouble() ?? 0.5;
       _islandRotated = island['rotated'] == true;
     }
   }
@@ -272,7 +303,7 @@ class _KitchenFloorPlanWidgetState
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
-              value: _selectedShape,
+              initialValue: _selectedShape,
               decoration: const InputDecoration(
                 labelText: 'Kitchen shape',
                 border: OutlineInputBorder(),
@@ -329,28 +360,39 @@ class _KitchenFloorPlanWidgetState
                         child: CustomPaint(
                           painter: _FloorPlanPainter(
                             activeSides: _activeSides,
+                            selectedSide: widget.selectedSide,
+                            walls: widget.walls,
+                            sideLengths: _sideLengths,
                           ),
                         ),
                       ),
                       _sideLabel(
                         side: 'A',
                         alignment: Alignment.topCenter,
-                        width: size.width,
+                        wall: _wallForSide('A'),
+                        selected: widget.selectedSide == 'A',
+                        onTap: () => widget.onSideSelected?.call('A'),
                       ),
                       _sideLabel(
                         side: 'B',
                         alignment: Alignment.centerRight,
-                        width: size.width,
+                        wall: _wallForSide('B'),
+                        selected: widget.selectedSide == 'B',
+                        onTap: () => widget.onSideSelected?.call('B'),
                       ),
                       _sideLabel(
                         side: 'C',
                         alignment: Alignment.bottomCenter,
-                        width: size.width,
+                        wall: _wallForSide('C'),
+                        selected: widget.selectedSide == 'C',
+                        onTap: () => widget.onSideSelected?.call('C'),
                       ),
                       _sideLabel(
                         side: 'D',
                         alignment: Alignment.centerLeft,
-                        width: size.width,
+                        wall: _wallForSide('D'),
+                        selected: widget.selectedSide == 'D',
+                        onTap: () => widget.onSideSelected?.call('D'),
                       ),
                       if (_islandEnabled)
                         Positioned(
@@ -370,8 +412,8 @@ class _KitchenFloorPlanWidgetState
                                             size.height)
                                     .clamp(0.05, 0.85);
                               });
-                              _notifyChanged();
                             },
+                            onPanEnd: (_) => _notifyChanged(),
                             child: Container(
                               width: _islandRotated ? 60 : 100,
                               height: _islandRotated ? 100 : 60,
@@ -480,33 +522,61 @@ class _KitchenFloorPlanWidgetState
     );
   }
 
+  Map<String, dynamic>? _wallForSide(String side) {
+    for (final wall in widget.walls) {
+      if ((wall['side'] as String?) == side) return wall;
+    }
+    return null;
+  }
+
   Widget _sideLabel({
     required String side,
     required Alignment alignment,
-    required double width,
+    required Map<String, dynamic>? wall,
+    required bool selected,
+    required VoidCallback onTap,
   }) {
     final active = _activeSides.contains(side);
+    final cabinetCount = (wall?['cabinets'] as List?)?.length ?? 0;
+    final wallName = wall?['name'] as String?;
+    final label = wallName == null
+        ? 'SIDE $side · Not assigned'
+        : 'SIDE $side · $wallName · $cabinetCount units';
 
     return Align(
       alignment: alignment,
       child: Padding(
         padding: const EdgeInsets.all(5),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 5,
-          ),
-          decoration: BoxDecoration(
-            color: active
-                ? Theme.of(context).colorScheme.primaryContainer
-                : Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
             borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            'SIDE $side',
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 11,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 155),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : active
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : Theme.of(context).colorScheme.surfaceContainerHighest,
+                border: selected
+                    ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
+                    : null,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: selected ? Theme.of(context).colorScheme.onPrimary : null,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 10,
+                ),
+              ),
             ),
           ),
         ),
@@ -518,63 +588,194 @@ class _KitchenFloorPlanWidgetState
 class _FloorPlanPainter extends CustomPainter {
   const _FloorPlanPainter({
     required this.activeSides,
+    required this.selectedSide,
+    required this.walls,
+    required this.sideLengths,
   });
 
   final Set<String> activeSides;
+  final String? selectedSide;
+  final List<Map<String, dynamic>> walls;
+  final Map<String, double> sideLengths;
+
+  static const double _margin = 35;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const margin = 35.0;
-
-    final left = margin;
-    final top = margin;
-    final right = size.width - margin;
-    final bottom = size.height - margin;
+    final left = _margin;
+    final top = _margin;
+    final right = size.width - _margin;
+    final bottom = size.height - _margin;
+    final planWidth = right - left;
+    final planHeight = bottom - top;
 
     final wallPaint = Paint()
       ..color = const Color(0xFF263B59)
       ..strokeWidth = 8
       ..strokeCap = StrokeCap.square;
-
+    final selectedPaint = Paint()
+      ..color = const Color(0xFF1976D2)
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.square;
     final inactivePaint = Paint()
       ..color = Colors.grey.shade400
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.square;
 
-    void drawSide(
-      String side,
-      Offset start,
-      Offset end,
-    ) {
+    void drawSide(String side, Offset start, Offset end) {
       canvas.drawLine(
         start,
         end,
-        activeSides.contains(side)
-            ? wallPaint
-            : inactivePaint,
+        selectedSide == side
+            ? selectedPaint
+            : activeSides.contains(side)
+                ? wallPaint
+                : inactivePaint,
       );
     }
 
     drawSide('A', Offset(left, top), Offset(right, top));
     drawSide('B', Offset(right, top), Offset(right, bottom));
-    drawSide('C', Offset(left, bottom), Offset(right, bottom));
-    drawSide('D', Offset(left, top), Offset(left, bottom));
+    drawSide('C', Offset(right, bottom), Offset(left, bottom));
+    drawSide('D', Offset(left, bottom), Offset(left, top));
 
-    final cornerPaint = Paint()
+    final outlinePaint = Paint()
       ..color = Colors.black12
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
+    canvas.drawRect(Rect.fromLTRB(left, top, right, bottom), outlinePaint);
 
-    canvas.drawRect(
-      Rect.fromLTRB(left, top, right, bottom),
-      cornerPaint,
-    );
+    // Draw each cabinet as a top-view block, positioned from its saved
+    // wall-elevation x coordinate and scaled against that wall's length.
+    for (final side in const ['A', 'B', 'C', 'D']) {
+      final wall = _wallForSide(side);
+      if (wall == null || !activeSides.contains(side)) continue;
+
+      final rawCabinets = wall['cabinets'];
+      if (rawCabinets is! List) continue;
+
+      final wallLength = (wall['length'] is num)
+          ? (wall['length'] as num).toDouble()
+          : (sideLengths[side] ?? 3000);
+      if (wallLength <= 0) continue;
+
+      final sidePixels = (side == 'A' || side == 'C')
+          ? planWidth
+          : planHeight;
+
+      for (final rawCabinet in rawCabinets) {
+        if (rawCabinet is! Map) continue;
+        final cabinet = Map<String, dynamic>.from(rawCabinet);
+        final xMm = (cabinet['x'] as num?)?.toDouble() ?? 0;
+        final widthMm = (cabinet['width'] as num?)?.toDouble() ?? 0;
+        final depthMm = (cabinet['depth'] as num?)?.toDouble() ?? 600;
+        if (widthMm <= 0 || xMm >= wallLength || xMm + widthMm <= 0) {
+          continue;
+        }
+
+        final startPx = (xMm / wallLength * sidePixels)
+            .clamp(0.0, sidePixels)
+            .toDouble();
+        final endPx = ((xMm + widthMm) / wallLength * sidePixels)
+            .clamp(0.0, sidePixels)
+            .toDouble();
+        if (endPx - startPx < 1) continue;
+
+        final depthPx = (depthMm / wallLength * sidePixels)
+            .clamp(9.0, 30.0)
+            .toDouble();
+        final type = cabinet['type'] as String? ?? 'Base';
+        final fillColor = type == 'Overhead' || type == 'Wall'
+            ? const Color(0xFFDCE8F8)
+            : type.toLowerCase().contains('pantry')
+                ? const Color(0xFFFFE5B8)
+                : const Color(0xFFDDEBDD);
+        final blockPaint = Paint()..color = fillColor;
+        final borderPaint = Paint()
+          ..color = const Color(0xFF34465F)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2;
+
+        late Rect rect;
+        switch (side) {
+          case 'A':
+            rect = Rect.fromLTRB(
+              left + startPx,
+              top + 5,
+              left + endPx,
+              top + 5 + depthPx,
+            );
+            break;
+          case 'B':
+            rect = Rect.fromLTRB(
+              right - 5 - depthPx,
+              top + startPx,
+              right - 5,
+              top + endPx,
+            );
+            break;
+          case 'C':
+            rect = Rect.fromLTRB(
+              right - endPx,
+              bottom - 5 - depthPx,
+              right - startPx,
+              bottom - 5,
+            );
+            break;
+          default: // Side D runs from the bottom corner upwards.
+            rect = Rect.fromLTRB(
+              left + 5,
+              bottom - endPx,
+              left + 5 + depthPx,
+              bottom - startPx,
+            );
+        }
+
+        canvas.drawRect(rect, blockPaint);
+        canvas.drawRect(rect, borderPaint);
+
+        // Show the cabinet width inside the block where there is room.
+        if (rect.width >= 25 && rect.height >= 12) {
+          final label = TextPainter(
+            text: TextSpan(
+              text: widthMm.toStringAsFixed(0),
+              style: const TextStyle(
+                color: Color(0xFF263238),
+                fontSize: 8,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout(maxWidth: 48);
+
+          canvas.save();
+          canvas.translate(rect.center.dx, rect.center.dy);
+          if (side == 'B' || side == 'D') {
+            canvas.rotate(-1.57079632679);
+          }
+          label.paint(
+            canvas,
+            Offset(-label.width / 2, -label.height / 2),
+          );
+          canvas.restore();
+        }
+      }
+    }
+  }
+
+  Map<String, dynamic>? _wallForSide(String side) {
+    for (final wall in walls) {
+      if (wall['side'] == side) return wall;
+    }
+    return null;
   }
 
   @override
-  bool shouldRepaint(
-    covariant _FloorPlanPainter oldDelegate,
-  ) {
-    return oldDelegate.activeSides != activeSides;
+  bool shouldRepaint(covariant _FloorPlanPainter oldDelegate) {
+    return oldDelegate.activeSides != activeSides ||
+        oldDelegate.selectedSide != selectedSide ||
+        oldDelegate.walls != walls ||
+        oldDelegate.sideLengths != sideLengths;
   }
 }
