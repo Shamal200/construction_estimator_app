@@ -13,18 +13,13 @@ class KitchenDesignerScreen extends StatefulWidget {
   const KitchenDesignerScreen({super.key});
 
   @override
-  State<KitchenDesignerScreen> createState() =>
-      _KitchenDesignerScreenState();
+  State<KitchenDesignerScreen> createState() => _KitchenDesignerScreenState();
 }
 
-class _KitchenDesignerScreenState
-    extends State<KitchenDesignerScreen> {
-  final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
+class _KitchenDesignerScreenState extends State<KitchenDesignerScreen> {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  CollectionReference<Map<String, dynamic>> _projects(
-    String businessId,
-  ) {
+  CollectionReference<Map<String, dynamic>> _projects(String businessId) {
     return _firestore
         .collection('businesses')
         .doc(businessId)
@@ -33,15 +28,10 @@ class _KitchenDesignerScreenState
 
   @override
   Widget build(BuildContext context) {
-    final businessId = context
-        .watch<AuthProvider>()
-        .profile
-        ?.activeBusinessId;
+    final businessId = context.watch<AuthProvider>().profile?.activeBusinessId;
 
     if (businessId == null || businessId.isEmpty) {
-      return const Center(
-        child: Text('Please select an active business.'),
-      );
+      return const Center(child: Text('Please select an active business.'));
     }
 
     return Padding(
@@ -53,14 +43,11 @@ class _KitchenDesignerScreenState
             children: [
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Kitchen Designer',
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineSmall,
+                      style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const SizedBox(height: 5),
                     const Text(
@@ -79,8 +66,7 @@ class _KitchenDesignerScreenState
           ),
           const SizedBox(height: 20),
           Expanded(
-            child: StreamBuilder<
-                QuerySnapshot<Map<String, dynamic>>>(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _projects(businessId).snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -93,69 +79,54 @@ class _KitchenDesignerScreenState
                 }
 
                 if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
+                  return const Center(child: CircularProgressIndicator());
                 }
 
-                final documents =
-                    snapshot.data!.docs.where((doc) {
+                final documents = snapshot.data!.docs.where((doc) {
                   return doc.data()['kitchenDesign'] is Map;
                 }).toList();
 
                 if (documents.isEmpty) {
                   return _EmptyKitchenState(
-                    onCreate: () =>
-                        _createProject(businessId),
+                    onCreate: () => _createProject(businessId),
                   );
                 }
 
                 return ListView.separated(
                   itemCount: documents.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: 10),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final document = documents[index];
                     final data = document.data();
 
-                    final design =
-                        Map<String, dynamic>.from(
+                    final design = Map<String, dynamic>.from(
                       data['kitchenDesign'] as Map,
                     );
 
-                    final walls =
-                        (design['walls'] as List? ?? [])
-                            .whereType<Map>()
-                            .toList();
+                    final walls = (design['walls'] as List? ?? [])
+                        .whereType<Map>()
+                        .toList();
 
-                    final cabinetCount =
-                        walls.fold<int>(0, (total, wall) {
-                      return total +
-                          ((wall['cabinets'] as List? ?? [])
-                              .length);
+                    final cabinetCount = walls.fold<int>(0, (total, wall) {
+                      return total + ((wall['cabinets'] as List? ?? []).length);
                     });
 
                     return Card(
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.kitchen),
-                        ),
+                        leading: const CircleAvatar(child: Icon(Icons.kitchen)),
                         title: Text(
-                          data['name'] as String? ??
-                              'Kitchen project',
+                          data['name'] as String? ?? 'Kitchen project',
                         ),
                         subtitle: Text(
                           '${walls.length} walls • '
                           '$cabinetCount cabinets',
                         ),
-                        trailing:
-                            const Icon(Icons.chevron_right),
+                        trailing: const Icon(Icons.chevron_right),
                         onTap: () {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  KitchenProjectEditorScreen(
+                              builder: (_) => KitchenProjectEditorScreen(
                                 businessId: businessId,
                                 projectId: document.id,
                               ),
@@ -192,15 +163,12 @@ class _KitchenDesignerScreenState
           ),
           actions: [
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                controller.text.trim(),
-              ),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
               child: const Text('Create'),
             ),
           ],
@@ -243,19 +211,15 @@ class _KitchenDesignerScreenState
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => KitchenProjectEditorScreen(
-          businessId: businessId,
-          projectId: id,
-        ),
+        builder: (_) =>
+            KitchenProjectEditorScreen(businessId: businessId, projectId: id),
       ),
     );
   }
 }
 
 class _EmptyKitchenState extends StatelessWidget {
-  const _EmptyKitchenState({
-    required this.onCreate,
-  });
+  const _EmptyKitchenState({required this.onCreate});
 
   final VoidCallback onCreate;
 
@@ -265,19 +229,14 @@ class _EmptyKitchenState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(
-            Icons.kitchen_outlined,
-            size: 65,
-          ),
+          const Icon(Icons.kitchen_outlined, size: 65),
           const SizedBox(height: 15),
           Text(
             'No kitchen designs yet',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Create your first kitchen project.',
-          ),
+          const Text('Create your first kitchen project.'),
           const SizedBox(height: 15),
           FilledButton.icon(
             onPressed: onCreate,
@@ -307,8 +266,7 @@ class KitchenProjectEditorScreen extends StatefulWidget {
 
 class _KitchenProjectEditorScreenState
     extends State<KitchenProjectEditorScreen> {
-  final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   DocumentReference<Map<String, dynamic>> get _projectRef {
     return _firestore
@@ -324,8 +282,7 @@ class _KitchenProjectEditorScreenState
     final document = await _projectRef.get();
 
     final design = Map<String, dynamic>.from(
-      document.data()?['kitchenDesign'] as Map? ??
-          const {},
+      document.data()?['kitchenDesign'] as Map? ?? const {},
     );
 
     return (design['walls'] as List? ?? [])
@@ -334,9 +291,7 @@ class _KitchenProjectEditorScreenState
         .toList();
   }
 
-  Future<void> _saveWalls(
-    List<Map<String, dynamic>> walls,
-  ) async {
+  Future<void> _saveWalls(List<Map<String, dynamic>> walls) async {
     final document = await _projectRef.get();
     final existing = Map<String, dynamic>.from(
       document.data()?['kitchenDesign'] as Map? ?? const {},
@@ -369,9 +324,7 @@ class _KitchenProjectEditorScreenState
     });
   }
 
-  Future<void> _saveFloorPlan(
-    Map<String, dynamic> floorPlan,
-  ) async {
+  Future<void> _saveFloorPlan(Map<String, dynamic> floorPlan) async {
     final document = await _projectRef.get();
     final existing = Map<String, dynamic>.from(
       document.data()?['kitchenDesign'] as Map? ?? const {},
@@ -397,12 +350,15 @@ class _KitchenProjectEditorScreenState
     if (index == -1) return;
 
     if (side != null) {
-      final alreadyUsed = walls.any((item) =>
-          item['id'] != wall['id'] && item['side'] == side);
+      final alreadyUsed = walls.any(
+        (item) => item['id'] != wall['id'] && item['side'] == side,
+      );
       if (alreadyUsed) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Side $side is already assigned to another wall.')),
+            SnackBar(
+              content: Text('Side $side is already assigned to another wall.'),
+            ),
           );
         }
         return;
@@ -431,17 +387,12 @@ class _KitchenProjectEditorScreenState
     final index = walls.indexWhere((item) => item['id'] == wall['id']);
     if (index == -1) return;
 
-    walls[index] = {
-      ...walls[index],
-      'overheadAlignment': alignment,
-    };
+    walls[index] = {...walls[index], 'overheadAlignment': alignment};
     await _saveWalls(walls);
   }
 
   Future<void> _editClearance(double current) async {
-    final controller = TextEditingController(
-      text: current.toStringAsFixed(0),
-    );
+    final controller = TextEditingController(text: current.toStringAsFixed(0));
     final value = await showDialog<double>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -497,40 +448,31 @@ class _KitchenProjectEditorScreenState
           ),
         ],
       ),
-      body: StreamBuilder<
-          DocumentSnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: _projectRef.snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: Text('Error: ${snapshot.error}'),
-            );
+            return Center(child: Text('Error: ${snapshot.error}'));
           }
 
           if (!snapshot.hasData) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           final data = snapshot.data!.data();
 
           if (data == null) {
-            return const Center(
-              child: Text('Project not found.'),
-            );
+            return const Center(child: Text('Project not found.'));
           }
 
           final design = Map<String, dynamic>.from(
             data['kitchenDesign'] as Map? ?? const {},
           );
 
-          final walls =
-              (design['walls'] as List? ?? [])
-                  .whereType<Map>()
-                  .map((wall) =>
-                      Map<String, dynamic>.from(wall))
-                  .toList();
+          final walls = (design['walls'] as List? ?? [])
+              .whereType<Map>()
+              .map((wall) => Map<String, dynamic>.from(wall))
+              .toList();
 
           Map<String, dynamic>? selectedWall;
 
@@ -541,8 +483,7 @@ class _KitchenProjectEditorScreenState
             }
           }
 
-          selectedWall ??=
-              walls.isEmpty ? null : walls.first;
+          selectedWall ??= walls.isEmpty ? null : walls.first;
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -550,8 +491,7 @@ class _KitchenProjectEditorScreenState
 
               final wallPanel = _WallsPanel(
                 walls: walls,
-                selectedWallId:
-                    selectedWall?['id'] as String?,
+                selectedWallId: selectedWall?['id'] as String?,
                 onSelect: (id) {
                   setState(() => _selectedWallId = id);
                 },
@@ -564,7 +504,10 @@ class _KitchenProjectEditorScreenState
               final clearance =
                   (design['clearance'] as num?)?.toDouble() ?? 600;
 
+              final cornerIssues = _checkCornerConflicts(walls: walls);
+
               final elevation = _WallElevation(
+                projectIssues: cornerIssues,
                 wall: selectedWall,
                 clearance: clearance,
                 onEditClearance: () => _editClearance(clearance),
@@ -580,17 +523,15 @@ class _KitchenProjectEditorScreenState
                     : () => _addCabinet(selectedWall!),
                 onDeleteCabinet: selectedWall == null
                     ? null
-                    : (cabinet) => _deleteCabinet(
-                          selectedWall!,
-                          cabinet,
-                        ),
+                    : (cabinet) => _deleteCabinet(selectedWall!, cabinet),
               );
 
               final floorPlan = Map<String, dynamic>.from(
                 design['floorPlan'] as Map? ?? const {},
               );
               final activeSides = <String>{
-                ...((floorPlan['activeSides'] as List?)?.whereType<String>() ?? const <String>[]),
+                ...((floorPlan['activeSides'] as List?)?.whereType<String>() ??
+                    const <String>[]),
               };
               final sideLengths = Map<String, dynamic>.from(
                 floorPlan['sideLengths'] as Map? ?? const {},
@@ -612,20 +553,14 @@ class _KitchenProjectEditorScreenState
                 child: wide
                     ? Row(
                         children: [
-                          SizedBox(
-                            width: 300,
-                            child: wallPanel,
-                          ),
+                          SizedBox(width: 300, child: wallPanel),
                           const VerticalDivider(width: 1),
                           Expanded(child: elevation),
                         ],
                       )
                     : Column(
                         children: [
-                          SizedBox(
-                            height: 230,
-                            child: wallPanel,
-                          ),
+                          SizedBox(height: 230, child: wallPanel),
                           const Divider(height: 1),
                           Expanded(child: elevation),
                         ],
@@ -651,7 +586,11 @@ class _KitchenProjectEditorScreenState
                               setState(() => _selectedWallId = wallId);
                             } else if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('No wall is assigned to side $side yet. Assign it in the Kitchen walls list.')),
+                                SnackBar(
+                                  content: Text(
+                                    'No wall is assigned to side $side yet. Assign it in the Kitchen walls list.',
+                                  ),
+                                ),
                               );
                             }
                           },
@@ -678,13 +617,22 @@ class _KitchenProjectEditorScreenState
 
     final walls = await _readWalls();
     const sides = ['A', 'B', 'C', 'D'];
-    final usedSides = walls.map((wall) => wall['side']).whereType<String>().toSet();
-    final availableSides = sides.where((side) => !usedSides.contains(side)).toList();
+    final usedSides = walls
+        .map((wall) => wall['side'])
+        .whereType<String>()
+        .toSet();
+    final availableSides = sides
+        .where((side) => !usedSides.contains(side))
+        .toList();
 
     if (availableSides.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All four floor-plan sides are already assigned. Remove or unassign a wall before adding another.')),
+          const SnackBar(
+            content: Text(
+              'All four floor-plan sides are already assigned. Remove or unassign a wall before adding another.',
+            ),
+          ),
         );
       }
       return;
@@ -704,17 +652,13 @@ class _KitchenProjectEditorScreenState
     if (mounted) setState(() => _selectedWallId = newWallId);
   }
 
-  Future<void> _editWall(
-    Map<String, dynamic> wall,
-  ) async {
+  Future<void> _editWall(Map<String, dynamic> wall) async {
     final result = await _wallDialog(wall: wall);
 
     if (result == null) return;
 
     final walls = await _readWalls();
-    final index = walls.indexWhere(
-      (item) => item['id'] == wall['id'],
-    );
+    final index = walls.indexWhere((item) => item['id'] == wall['id']);
 
     if (index == -1) return;
 
@@ -728,9 +672,7 @@ class _KitchenProjectEditorScreenState
     await _saveWalls(walls);
   }
 
-  Future<void> _deleteWall(
-    Map<String, dynamic> wall,
-  ) async {
+  Future<void> _deleteWall(Map<String, dynamic> wall) async {
     final confirmed = await _confirmDelete(
       'Delete ${wall['name']} and all its cabinets?',
     );
@@ -739,9 +681,7 @@ class _KitchenProjectEditorScreenState
 
     final walls = await _readWalls();
 
-    walls.removeWhere(
-      (item) => item['id'] == wall['id'],
-    );
+    walls.removeWhere((item) => item['id'] == wall['id']);
 
     if (_selectedWallId == wall['id']) {
       setState(() => _selectedWallId = null);
@@ -750,26 +690,20 @@ class _KitchenProjectEditorScreenState
     await _saveWalls(walls);
   }
 
-  Future<void> _addCabinet(
-    Map<String, dynamic> wall,
-  ) async {
+  Future<void> _addCabinet(Map<String, dynamic> wall) async {
     final result = await _cabinetDialog();
 
     if (result == null) return;
 
     final walls = await _readWalls();
-    final index = walls.indexWhere(
-      (item) => item['id'] == wall['id'],
-    );
+    final index = walls.indexWhere((item) => item['id'] == wall['id']);
 
     if (index == -1) return;
 
-    final cabinets =
-        (walls[index]['cabinets'] as List? ?? [])
-            .whereType<Map>()
-            .map((item) =>
-                Map<String, dynamic>.from(item))
-            .toList();
+    final cabinets = (walls[index]['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
 
     final addingOverhead = result.type == 'Overhead';
 
@@ -798,7 +732,8 @@ class _KitchenProjectEditorScreenState
       final existingIsOverhead =
           existingType == 'Overhead' || existingType == 'Wall';
       if (existingIsOverhead != addingOverhead) continue;
-      final end = (cabinet['x'] as num).toDouble() +
+      final end =
+          (cabinet['x'] as num).toDouble() +
           (cabinet['width'] as num).toDouble();
       if (end > nextPosition) nextPosition = end;
     }
@@ -814,10 +749,7 @@ class _KitchenProjectEditorScreenState
       'sizeMode': result.custom ? 'custom' : 'standard',
     });
 
-    walls[index] = {
-      ...walls[index],
-      'cabinets': cabinets,
-    };
+    walls[index] = {...walls[index], 'cabinets': cabinets};
 
     await _saveWalls(walls);
   }
@@ -828,24 +760,17 @@ class _KitchenProjectEditorScreenState
   ) async {
     final walls = await _readWalls();
 
-    final index = walls.indexWhere(
-      (item) => item['id'] == wall['id'],
-    );
+    final index = walls.indexWhere((item) => item['id'] == wall['id']);
 
     if (index == -1) return;
 
-    final cabinets =
-        (walls[index]['cabinets'] as List? ?? [])
-            .whereType<Map>()
-            .where((item) => item['id'] != cabinet['id'])
-            .map((item) =>
-                Map<String, dynamic>.from(item))
-            .toList();
+    final cabinets = (walls[index]['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .where((item) => item['id'] != cabinet['id'])
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
 
-    walls[index] = {
-      ...walls[index],
-      'cabinets': cabinets,
-    };
+    walls[index] = {...walls[index], 'cabinets': cabinets};
 
     await _saveWalls(walls);
   }
@@ -857,13 +782,11 @@ class _KitchenProjectEditorScreenState
             content: Text(message),
             actions: [
               TextButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, false),
+                onPressed: () => Navigator.pop(dialogContext, false),
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, true),
+                onPressed: () => Navigator.pop(dialogContext, true),
                 child: const Text('Delete'),
               ),
             ],
@@ -872,9 +795,7 @@ class _KitchenProjectEditorScreenState
         false;
   }
 
-  Future<_WallInput?> _wallDialog({
-    Map<String, dynamic>? wall,
-  }) async {
+  Future<_WallInput?> _wallDialog({Map<String, dynamic>? wall}) async {
     final nameController = TextEditingController(
       text: wall?['name'] as String? ?? 'Wall A',
     );
@@ -890,31 +811,23 @@ class _KitchenProjectEditorScreenState
     final result = await showDialog<_WallInput>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          wall == null ? 'Add wall' : 'Edit wall',
-        ),
+        title: Text(wall == null ? 'Add wall' : 'Edit wall'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Wall name',
-              ),
+              decoration: const InputDecoration(labelText: 'Wall name'),
             ),
             TextField(
               controller: lengthController,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Wall length (mm)',
-              ),
+              decoration: const InputDecoration(labelText: 'Wall length (mm)'),
             ),
             TextField(
               controller: heightController,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Wall height (mm)',
-              ),
+              decoration: const InputDecoration(labelText: 'Wall height (mm)'),
             ),
           ],
         ),
@@ -925,10 +838,8 @@ class _KitchenProjectEditorScreenState
           ),
           FilledButton(
             onPressed: () {
-              final length =
-                  double.tryParse(lengthController.text);
-              final height =
-                  double.tryParse(heightController.text);
+              final length = double.tryParse(lengthController.text);
+              final height = double.tryParse(heightController.text);
 
               if (nameController.text.trim().isEmpty ||
                   length == null ||
@@ -940,11 +851,7 @@ class _KitchenProjectEditorScreenState
 
               Navigator.pop(
                 dialogContext,
-                _WallInput(
-                  nameController.text.trim(),
-                  length,
-                  height,
-                ),
+                _WallInput(nameController.text.trim(), length, height),
               );
             },
             child: const Text('Save'),
@@ -961,14 +868,10 @@ class _KitchenProjectEditorScreenState
   }
 
   Future<_CabinetInput?> _cabinetDialog() async {
-    final nameController =
-        TextEditingController(text: 'Base cabinet');
-    final widthController =
-        TextEditingController(text: '600');
-    final heightController =
-        TextEditingController(text: '720');
-    final depthController =
-        TextEditingController(text: '560');
+    final nameController = TextEditingController(text: 'Base cabinet');
+    final widthController = TextEditingController(text: '600');
+    final heightController = TextEditingController(text: '720');
+    final depthController = TextEditingController(text: '560');
 
     String type = 'Base';
     bool custom = false;
@@ -996,18 +899,19 @@ class _KitchenProjectEditorScreenState
                       decoration: const InputDecoration(
                         labelText: 'Cabinet type',
                       ),
-                      items: const [
-                        'Base',
-                        'Overhead',
-                        'Tall pantry',
-                        'Corner',
-                        'Spacer',
-                      ].map((value) {
-                        return DropdownMenuItem(
-                          value: value,
-                          child: Text(value),
-                        );
-                      }).toList(),
+                      items:
+                          const [
+                            'Base',
+                            'Overhead',
+                            'Tall pantry',
+                            'Corner',
+                            'Spacer',
+                          ].map((value) {
+                            return DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            );
+                          }).toList(),
                       onChanged: (value) {
                         setDialogState(() {
                           type = value ?? 'Base';
@@ -1097,18 +1001,14 @@ class _KitchenProjectEditorScreenState
               ),
               actions: [
                 TextButton(
-                  onPressed: () =>
-                      Navigator.pop(dialogContext),
+                  onPressed: () => Navigator.pop(dialogContext),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
                   onPressed: () {
-                    final width =
-                        double.tryParse(widthController.text);
-                    final height =
-                        double.tryParse(heightController.text);
-                    final depth =
-                        double.tryParse(depthController.text);
+                    final width = double.tryParse(widthController.text);
+                    final height = double.tryParse(heightController.text);
+                    final depth = double.tryParse(depthController.text);
 
                     if (nameController.text.trim().isEmpty ||
                         width == null ||
@@ -1152,11 +1052,7 @@ class _KitchenProjectEditorScreenState
 }
 
 class _WallInput {
-  const _WallInput(
-    this.name,
-    this.length,
-    this.height,
-  );
+  const _WallInput(this.name, this.length, this.height);
 
   final String name;
   final double length;
@@ -1225,9 +1121,7 @@ class _WallsPanel extends StatelessWidget {
         ),
         Expanded(
           child: walls.isEmpty
-              ? const Center(
-                  child: Text('Add your first wall.'),
-                )
+              ? const Center(child: Text('Add your first wall.'))
               : ListView.builder(
                   itemCount: walls.length,
                   itemBuilder: (context, index) {
@@ -1236,9 +1130,7 @@ class _WallsPanel extends StatelessWidget {
 
                     return ListTile(
                       selected: id == selectedWallId,
-                      title: Text(
-                        wall['name'] as String? ?? 'Wall',
-                      ),
+                      title: Text(wall['name'] as String? ?? 'Wall'),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -1254,14 +1146,22 @@ class _WallsPanel extends StatelessWidget {
                                 value: '',
                                 child: Text('Unassigned'),
                               ),
-                              ...['A', 'B', 'C', 'D'].where((side) =>
-                                  (side == wall['side'] ||
-                                      !walls.any((other) =>
-                                          other['id'] != wall['id'] && other['side'] == side)))
-                                  .map((side) => DropdownMenuItem<String?>(
-                                        value: side,
-                                        child: Text('Side $side'),
-                                      )),
+                              ...['A', 'B', 'C', 'D']
+                                  .where(
+                                    (side) =>
+                                        (side == wall['side'] ||
+                                        !walls.any(
+                                          (other) =>
+                                              other['id'] != wall['id'] &&
+                                              other['side'] == side,
+                                        )),
+                                  )
+                                  .map(
+                                    (side) => DropdownMenuItem<String?>(
+                                      value: side,
+                                      child: Text('Side $side'),
+                                    ),
+                                  ),
                             ],
                             onChanged: (side) => onAssignSide(
                               wall,
@@ -1298,7 +1198,6 @@ class _WallsPanel extends StatelessWidget {
     );
   }
 }
-
 
 List<String> _checkKitchenLayout({
   required List<Map<String, dynamic>> cabinets,
@@ -1350,15 +1249,13 @@ List<String> _checkKitchenLayout({
     }
   }
 
-  void checkOverlaps(
-    List<Map<String, dynamic>> group,
-    String groupName,
-  ) {
+  void checkOverlaps(List<Map<String, dynamic>> group, String groupName) {
     final sorted = [...group]
-      ..sort((a, b) =>
-          ((a['x'] as num?)?.toDouble() ?? 0).compareTo(
-            (b['x'] as num?)?.toDouble() ?? 0,
-          ));
+      ..sort(
+        (a, b) => ((a['x'] as num?)?.toDouble() ?? 0).compareTo(
+          (b['x'] as num?)?.toDouble() ?? 0,
+        ),
+      );
     for (var i = 1; i < sorted.length; i++) {
       final previous = sorted[i - 1];
       final current = sorted[i];
@@ -1369,7 +1266,9 @@ List<String> _checkKitchenLayout({
       if (currentStart < previousEnd - 0.5) {
         final previousName = previous['name'] as String? ?? 'Cabinet';
         final currentName = current['name'] as String? ?? 'Cabinet';
-        issues.add('$previousName overlaps $currentName in the $groupName run.');
+        issues.add(
+          '$previousName overlaps $currentName in the $groupName run.',
+        );
       }
     }
   }
@@ -1379,14 +1278,16 @@ List<String> _checkKitchenLayout({
 
   if (overhead.isNotEmpty) {
     final overheadBottom = alignment == 'pantry'
-        ? pantryTop - overhead.fold<double>(0, (maxHeight, item) {
-            final h = (item['height'] as num?)?.toDouble() ?? 0;
-            return h > maxHeight ? h : maxHeight;
-          })
-        : wallHeight - overhead.fold<double>(0, (maxHeight, item) {
-            final h = (item['height'] as num?)?.toDouble() ?? 0;
-            return h > maxHeight ? h : maxHeight;
-          });
+        ? pantryTop -
+              overhead.fold<double>(0, (maxHeight, item) {
+                final h = (item['height'] as num?)?.toDouble() ?? 0;
+                return h > maxHeight ? h : maxHeight;
+              })
+        : wallHeight -
+              overhead.fold<double>(0, (maxHeight, item) {
+                final h = (item['height'] as num?)?.toDouble() ?? 0;
+                return h > maxHeight ? h : maxHeight;
+              });
 
     final actualClearance = overheadBottom - baseTop;
     if (actualClearance < 0) {
@@ -1406,6 +1307,103 @@ List<String> _checkKitchenLayout({
   return issues;
 }
 
+List<String> _checkCornerConflicts({
+  required List<Map<String, dynamic>> walls,
+}) {
+  Map<String, dynamic>? wallFor(String side) {
+    for (final wall in walls) {
+      if (wall['side'] == side) return wall;
+    }
+    return null;
+  }
+
+  double cornerDepth(String side, {required bool atStart}) {
+    final wall = wallFor(side);
+    if (wall == null) return 0;
+    final length = (wall['length'] as num?)?.toDouble() ?? 0;
+    final cabinets = (wall['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((cabinet) {
+          final type = cabinet['type'] as String? ?? 'Base';
+          if (type == 'Spacer' || _isOverhead(cabinet)) return false;
+          final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
+          final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
+          if (width <= 0) return false;
+          return atStart ? x <= 0.5 : x + width >= length - 0.5;
+        })
+        .toList();
+
+    if (cabinets.isEmpty) return 0;
+    cabinets.sort((a, b) {
+      final ax = (a['x'] as num?)?.toDouble() ?? 0;
+      final bx = (b['x'] as num?)?.toDouble() ?? 0;
+      return atStart ? ax.compareTo(bx) : bx.compareTo(ax);
+    });
+    return (cabinets.first['depth'] as num?)?.toDouble() ?? 0;
+  }
+
+  // Run direction follows the top-view perimeter: A, B, C, D.
+  // Each wall reserves the depth of the carcass on its adjoining wall.
+  final offsets = <String, (double, double)>{
+    'A': (cornerDepth('D', atStart: false), cornerDepth('B', atStart: true)),
+    'B': (cornerDepth('A', atStart: false), cornerDepth('C', atStart: true)),
+    'C': (cornerDepth('B', atStart: false), cornerDepth('D', atStart: true)),
+    'D': (cornerDepth('C', atStart: false), cornerDepth('A', atStart: true)),
+  };
+
+  final issues = <String>[];
+  for (final side in const ['A', 'B', 'C', 'D']) {
+    final wall = wallFor(side);
+    if (wall == null) continue;
+
+    final wallLength = (wall['length'] as num?)?.toDouble() ?? 0;
+    if (wallLength <= 0) continue;
+
+    final sideOffsets = offsets[side] ?? (0.0, 0.0);
+    final startOffset = sideOffsets.$1;
+    final endOffset = sideOffsets.$2;
+    final availableLength = wallLength - startOffset - endOffset;
+
+    if (availableLength < 0) {
+      final totalOffset = startOffset + endOffset;
+      issues.add(
+        'Side $side corner offsets total '
+        '${totalOffset.toStringAsFixed(0)} mm, which is greater than the wall length.',
+      );
+      continue;
+    }
+
+    final cabinets = (wall['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((cabinet) {
+          final type = cabinet['type'] as String? ?? 'Base';
+          return type != 'Spacer' && !_isOverhead(cabinet);
+        });
+
+    for (final cabinet in cabinets) {
+      final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
+      final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
+      if (width <= 0) continue;
+
+      final positionedEnd = x + startOffset + width;
+      final permittedEnd = wallLength - endOffset;
+      if (positionedEnd > permittedEnd + 0.5) {
+        final name = cabinet['name'] as String? ?? 'Cabinet';
+        issues.add(
+          '$name on Side $side does not fit after the automatic corner '
+          'offsets. Available run: ${availableLength.toStringAsFixed(0)} mm. '
+          'Move the cabinet or adjust the run layout. Its dimensions have '
+          'not been changed.',
+        );
+      }
+    }
+  }
+
+  return issues;
+}
+
 class _WallElevation extends StatefulWidget {
   const _WallElevation({
     required this.wall,
@@ -1414,9 +1412,11 @@ class _WallElevation extends StatefulWidget {
     required this.onAlignmentChanged,
     required this.onAddCabinet,
     required this.onDeleteCabinet,
+    this.projectIssues = const [],
   });
 
   final Map<String, dynamic>? wall;
+  final List<String> projectIssues;
   final double clearance;
   final VoidCallback onEditClearance;
   final ValueChanged<String?>? onAlignmentChanged;
@@ -1445,17 +1445,21 @@ class _WallElevationState extends State<_WallElevation> {
     final wallLength = (wall['length'] as num).toDouble();
     final wallHeight = (wall['height'] as num).toDouble();
 
-    final selectedAlignment = wall['overheadAlignment'] as String? ??
+    final selectedAlignment =
+        wall['overheadAlignment'] as String? ??
         (cabinets.any((item) => item['type'] == 'Tall pantry')
             ? 'pantry'
             : 'wall');
-    final layoutIssues = _checkKitchenLayout(
-      cabinets: cabinets,
-      wallLength: wallLength,
-      wallHeight: wallHeight,
-      clearance: widget.clearance,
-      alignment: selectedAlignment,
-    );
+    final layoutIssues = <String>[
+      ..._checkKitchenLayout(
+        cabinets: cabinets,
+        wallLength: wallLength,
+        wallHeight: wallHeight,
+        clearance: widget.clearance,
+        alignment: selectedAlignment,
+      ),
+      ...widget.projectIssues,
+    ];
 
     final floorCabinets = cabinets.where((cabinet) {
       return !_isOverhead(cabinet);
@@ -1470,222 +1474,219 @@ class _WallElevationState extends State<_WallElevation> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              SizedBox(
-                width: 190,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      wall['name'] as String? ?? 'Wall',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    Text(
-                      'Wall: ${wallLength.toStringAsFixed(0)} W × '
-                      '${wallHeight.toStringAsFixed(0)} H mm',
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                width: 205,
-                child: DropdownButtonFormField<String>(
-                  initialValue: selectedAlignment,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Overhead top aligns with',
-                    isDense: true,
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'pantry',
-                      child: Text('Pantry top'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'wall',
-                      child: Text('Maximum wall height'),
-                    ),
-                  ],
-                  onChanged: widget.onAlignmentChanged,
-                ),
-              ),
-              TextButton.icon(
-                onPressed: widget.onEditClearance,
-                icon: const Icon(Icons.straighten),
-                label: Text(
-                  'Clearance: ${widget.clearance.toStringAsFixed(0)} mm',
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: widget.onAddCabinet,
-                icon: const Icon(Icons.add),
-                label: const Text('Add cabinet'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Text('View:'),
-              const SizedBox(width: 8),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: Icon(Icons.architecture),
-                    label: Text('Technical drawing'),
-                  ),
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: Icon(Icons.view_quilt_outlined),
-                    label: Text('Layout'),
-                  ),
-                ],
-                selected: {_technicalDrawing},
-                onSelectionChanged: (selection) {
-                  setState(() => _technicalDrawing = selection.first);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 380,
-            child: Container(
-              width: double.infinity,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: _technicalDrawing
-                  ? _TechnicalWallDrawing(
-                      wallLength: wallLength,
-                      wallHeight: wallHeight,
-                      cabinets: cabinets,
-                      clearance: widget.clearance,
-                      alignment: selectedAlignment,
-                    )
-                  : _buildLayout(
-                      context,
-                      wallLength: wallLength,
-                      wallHeight: wallHeight,
-                      cabinets: cabinets,
-                      floorCabinets: floorCabinets,
-                      clearance: widget.clearance,
-                      alignment: selectedAlignment,
-                    ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Cabinets: ${cabinets.length} • '
-            'Total floor-run width: ${totalWidth.toStringAsFixed(0)} mm • '
-            'Wall length: ${wallLength.toStringAsFixed(0)} mm',
-          ),
-          // The checker is a normal item in the page column, not an
-          // overlay. When expanded, it takes its own space and pushes the
-          // drawing down instead of covering any part of the elevation.
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                InkWell(
-                  onTap: () {
-                    setState(() {
-                      _checkerExpanded = !_checkerExpanded;
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          layoutIssues.isEmpty
-                              ? Icons.check_circle_outline
-                              : Icons.warning_amber_rounded,
-                          color: layoutIssues.isEmpty
-                              ? Colors.green
-                              : Theme.of(context).colorScheme.error,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                layoutIssues.isEmpty
-                                    ? 'Layout check passed'
-                                    : 'Layout checker: '
-                                        '${layoutIssues.length} item(s) to review',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                layoutIssues.isEmpty
-                                    ? 'No layout conflicts detected.'
-                                    : 'Expand to see what needs attention.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          _checkerExpanded
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                        ),
-                      ],
-                    ),
+                SizedBox(
+                  width: 190,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        wall['name'] as String? ?? 'Wall',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        'Wall: ${wallLength.toStringAsFixed(0)} W × '
+                        '${wallHeight.toStringAsFixed(0)} H mm',
+                      ),
+                    ],
                   ),
                 ),
-                if (_checkerExpanded && layoutIssues.isNotEmpty) ...[
-                  const Divider(height: 1),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 180),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: layoutIssues.map((issue) {
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(
-                            Icons.info_outline,
-                            size: 18,
-                          ),
-                          title: Text(
-                            issue,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        );
-                      }).toList(),
+                SizedBox(
+                  width: 205,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: selectedAlignment,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Overhead top aligns with',
+                      isDense: true,
                     ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'pantry',
+                        child: Text('Pantry top'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'wall',
+                        child: Text('Maximum wall height'),
+                      ),
+                    ],
+                    onChanged: widget.onAlignmentChanged,
                   ),
-                ],
+                ),
+                TextButton.icon(
+                  onPressed: widget.onEditClearance,
+                  icon: const Icon(Icons.straighten),
+                  label: Text(
+                    'Clearance: ${widget.clearance.toStringAsFixed(0)} mm',
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: widget.onAddCabinet,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add cabinet'),
+                ),
               ],
             ),
-          ),
-          const Text(
-            'Add base cabinets, pantry and spacers first. Then add overhead '
-            'cabinets. Overhead height is calculated using the selected top '
-            'alignment and working clearance.',
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'In Layout view, long-press a cabinet to remove it.',
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Text('View:'),
+                const SizedBox(width: 8),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment<bool>(
+                      value: true,
+                      icon: Icon(Icons.architecture),
+                      label: Text('Technical drawing'),
+                    ),
+                    ButtonSegment<bool>(
+                      value: false,
+                      icon: Icon(Icons.view_quilt_outlined),
+                      label: Text('Layout'),
+                    ),
+                  ],
+                  selected: {_technicalDrawing},
+                  onSelectionChanged: (selection) {
+                    setState(() => _technicalDrawing = selection.first);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 380,
+              child: Container(
+                width: double.infinity,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: _technicalDrawing
+                    ? _TechnicalWallDrawing(
+                        wallLength: wallLength,
+                        wallHeight: wallHeight,
+                        cabinets: cabinets,
+                        clearance: widget.clearance,
+                        alignment: selectedAlignment,
+                      )
+                    : _buildLayout(
+                        context,
+                        wallLength: wallLength,
+                        wallHeight: wallHeight,
+                        cabinets: cabinets,
+                        floorCabinets: floorCabinets,
+                        clearance: widget.clearance,
+                        alignment: selectedAlignment,
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Cabinets: ${cabinets.length} • '
+              'Total floor-run width: ${totalWidth.toStringAsFixed(0)} mm • '
+              'Wall length: ${wallLength.toStringAsFixed(0)} mm',
+            ),
+            // The checker is a normal item in the page column, not an
+            // overlay. When expanded, it takes its own space and pushes the
+            // drawing down instead of covering any part of the elevation.
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _checkerExpanded = !_checkerExpanded;
+                      });
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            layoutIssues.isEmpty
+                                ? Icons.check_circle_outline
+                                : Icons.warning_amber_rounded,
+                            color: layoutIssues.isEmpty
+                                ? Colors.green
+                                : Theme.of(context).colorScheme.error,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  layoutIssues.isEmpty
+                                      ? 'Layout check passed'
+                                      : 'Layout checker: '
+                                            '${layoutIssues.length} item(s) to review',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  layoutIssues.isEmpty
+                                      ? 'No layout conflicts detected.'
+                                      : 'Expand to see what needs attention.',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            _checkerExpanded
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_checkerExpanded && layoutIssues.isNotEmpty) ...[
+                    const Divider(height: 1),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: layoutIssues.map((issue) {
+                          return ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.info_outline, size: 18),
+                            title: Text(
+                              issue,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Text(
+              'Add base cabinets, pantry and spacers first. Then add overhead '
+              'cabinets. Overhead height is calculated using the selected top '
+              'alignment and working clearance.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'In Layout view, long-press a cabinet to remove it.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 10),
           ],
         ),
       ),
@@ -1703,9 +1704,13 @@ class _WallElevationState extends State<_WallElevation> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availableHeight = (constraints.maxHeight - 40).clamp(120.0, 100000.0).toDouble();
+        final availableHeight = (constraints.maxHeight - 40)
+            .clamp(120.0, 100000.0)
+            .toDouble();
         final scale = (constraints.maxWidth - 48) / wallLength;
-        final drawingHeight = (wallHeight * scale).clamp(120.0, availableHeight).toDouble();
+        final drawingHeight = (wallHeight * scale)
+            .clamp(120.0, availableHeight)
+            .toDouble();
         final actualScale = drawingHeight / wallHeight;
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -1718,12 +1723,15 @@ class _WallElevationState extends State<_WallElevation> {
                 height: drawingHeight,
                 child: Stack(
                   children: [
-                    Positioned.fill(child: CustomPaint(painter: _WallPainter())),
+                    Positioned.fill(
+                      child: CustomPaint(painter: _WallPainter()),
+                    ),
                     ...cabinets.map((cabinet) {
                       final type = cabinet['type'] as String? ?? 'Base';
                       final isOverhead = _isOverhead(cabinet);
                       final pantryEnd = _pantryEnd(cabinets);
-                      final x = ((cabinet['x'] as num).toDouble() +
+                      final x =
+                          ((cabinet['x'] as num).toDouble() +
                               (isOverhead ? pantryEnd : 0)) *
                           actualScale;
                       final width =
@@ -1734,8 +1742,10 @@ class _WallElevationState extends State<_WallElevation> {
                           ? pantryTop
                           : wallHeight;
                       final cabinetHeight = isOverhead
-                          ? (overheadTop - baseTop - clearance)
-                              .clamp(1.0, wallHeight)
+                          ? (overheadTop - baseTop - clearance).clamp(
+                              1.0,
+                              wallHeight,
+                            )
                           : (cabinet['height'] as num).toDouble();
                       final isSpacer = type == 'Spacer';
                       final displayHeight = isSpacer
@@ -1747,16 +1757,24 @@ class _WallElevationState extends State<_WallElevation> {
                             ? drawingHeight - overheadTop * actualScale
                             : null,
                         bottom: isOverhead ? null : 0,
-                        width: width.clamp(0.0, wallLength * actualScale).toDouble(),
-                        height: displayHeight.clamp(1.0, drawingHeight).toDouble(),
+                        width: width
+                            .clamp(0.0, wallLength * actualScale)
+                            .toDouble(),
+                        height: displayHeight
+                            .clamp(1.0, drawingHeight)
+                            .toDouble(),
                         child: InkWell(
                           onLongPress: () =>
                               widget.onDeleteCabinet?.call(cabinet),
                           child: Container(
                             decoration: BoxDecoration(
                               color: isSpacer
-                                  ? Theme.of(context).colorScheme.tertiaryContainer
-                                  : Theme.of(context).colorScheme.primaryContainer,
+                                  ? Theme.of(context)
+                                        .colorScheme
+                                        .tertiaryContainer
+                                  : Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer,
                               border: Border.all(
                                 color: isSpacer
                                     ? Theme.of(context).colorScheme.tertiary
@@ -1794,33 +1812,37 @@ bool _isOverhead(Map<String, dynamic> cabinet) {
 }
 
 double _pantryEnd(List<Map<String, dynamic>> cabinets) {
-  return cabinets
-      .where((item) => item['type'] == 'Tall pantry')
-      .fold<double>(0, (rightEdge, item) {
-    final end = (item['x'] as num).toDouble() +
-        (item['width'] as num).toDouble();
-    return end > rightEdge ? end : rightEdge;
-  });
+  return cabinets.where((item) => item['type'] == 'Tall pantry').fold<double>(
+    0,
+    (rightEdge, item) {
+      final end =
+          (item['x'] as num).toDouble() + (item['width'] as num).toDouble();
+      return end > rightEdge ? end : rightEdge;
+    },
+  );
 }
 
 double _baseTop(List<Map<String, dynamic>> cabinets) {
-  final top = cabinets.where((item) {
-    final type = item['type'] as String? ?? 'Base';
-    return type == 'Base' || type == 'Corner';
-  }).fold<double>(0, (value, item) {
-    final height = (item['height'] as num).toDouble();
-    return height > value ? height : value;
-  });
+  final top = cabinets
+      .where((item) {
+        final type = item['type'] as String? ?? 'Base';
+        return type == 'Base' || type == 'Corner';
+      })
+      .fold<double>(0, (value, item) {
+        final height = (item['height'] as num).toDouble();
+        return height > value ? height : value;
+      });
   return top > 0 ? top : 720;
 }
 
 double _pantryTop(List<Map<String, dynamic>> cabinets) {
-  return cabinets
-      .where((item) => item['type'] == 'Tall pantry')
-      .fold<double>(0, (value, item) {
-    final height = (item['height'] as num).toDouble();
-    return height > value ? height : value;
-  });
+  return cabinets.where((item) => item['type'] == 'Tall pantry').fold<double>(
+    0,
+    (value, item) {
+      final height = (item['height'] as num).toDouble();
+      return height > value ? height : value;
+    },
+  );
 }
 
 class _TechnicalWallDrawing extends StatelessWidget {
@@ -1842,10 +1864,14 @@ class _TechnicalWallDrawing extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scale = ((constraints.maxWidth - 150) / wallLength)
-            .clamp(0.02, 1.0);
-        final heightScale = ((constraints.maxHeight - 150) / wallHeight)
-            .clamp(0.02, 1.0);
+        final scale = ((constraints.maxWidth - 150) / wallLength).clamp(
+          0.02,
+          1.0,
+        );
+        final heightScale = ((constraints.maxHeight - 150) / wallHeight).clamp(
+          0.02,
+          1.0,
+        );
         final actualScale = scale < heightScale ? scale : heightScale;
         final drawingWidth = wallLength * actualScale + 120;
         // Extra room below the wall for three clearly separated
@@ -1924,8 +1950,7 @@ class _TechnicalWallPainter extends CustomPainter {
       final type = cabinet['type'] as String? ?? 'Base';
       final overhead = _isOverhead(cabinet);
       final spacer = type == 'Spacer';
-      final xMm = (cabinet['x'] as num).toDouble() +
-          (overhead ? pantryEnd : 0);
+      final xMm = (cabinet['x'] as num).toDouble() + (overhead ? pantryEnd : 0);
       final widthMm = (cabinet['width'] as num).toDouble();
       final heightMm = overhead
           ? (overheadTop - overheadBottom).clamp(1.0, wallHeight)
@@ -1940,7 +1965,8 @@ class _TechnicalWallPainter extends CustomPainter {
       canvas.drawRect(rect, fill);
       canvas.drawRect(rect, line);
 
-      final label = '${cabinet['name'] ?? type}\n'
+      final label =
+          '${cabinet['name'] ?? type}\n'
           '${widthMm.toStringAsFixed(0)} mm';
       _drawText(
         canvas,
@@ -1986,15 +2012,12 @@ class _TechnicalWallPainter extends CustomPainter {
       return !_isOverhead(cabinet) && type != 'Tall pantry';
     }).toList();
 
-    final floorRunEndMm = floorCabinets.fold<double>(
-      0,
-      (end, cabinet) {
-        final cabinetEnd =
-            (cabinet['x'] as num).toDouble() +
-            (cabinet['width'] as num).toDouble();
-        return cabinetEnd > end ? cabinetEnd : end;
-      },
-    );
+    final floorRunEndMm = floorCabinets.fold<double>(0, (end, cabinet) {
+      final cabinetEnd =
+          (cabinet['x'] as num).toDouble() +
+          (cabinet['width'] as num).toDouble();
+      return cabinetEnd > end ? cabinetEnd : end;
+    });
 
     if (pantryEnd > 0) {
       _drawHorizontalDimension(
@@ -2007,8 +2030,9 @@ class _TechnicalWallPainter extends CustomPainter {
       );
     }
 
-    final baseRunWidthMm =
-        (floorRunEndMm - pantryEnd).clamp(0.0, wallLength).toDouble();
+    final baseRunWidthMm = (floorRunEndMm - pantryEnd)
+        .clamp(0.0, wallLength)
+        .toDouble();
     if (baseRunWidthMm > 0) {
       _drawHorizontalDimension(
         canvas,
@@ -2043,10 +2067,8 @@ class _TechnicalWallPainter extends CustomPainter {
     // between the pantry and the cabinet run. Do not draw a horizontal
     // clearance line across the wall, as it visually cuts through the pantry.
     if (cabinets.any(_isOverhead) && clearance > 0) {
-      final clearanceTopY =
-          top + (wallHeight - overheadBottom) * scale;
-      final clearanceBottomY =
-          top + (wallHeight - baseHeight) * scale;
+      final clearanceTopY = top + (wallHeight - overheadBottom) * scale;
+      final clearanceBottomY = top + (wallHeight - baseHeight) * scale;
       final clearanceX = left + pantryEnd * scale + 15;
       _drawVerticalDimension(
         canvas,
@@ -2114,11 +2136,7 @@ class _TechnicalWallPainter extends CustomPainter {
     final labelPainter = TextPainter(
       text: TextSpan(
         text: label,
-        style: const TextStyle(
-          color: Colors.black,
-          fontSize: 9,
-          height: 1.15,
-        ),
+        style: const TextStyle(color: Colors.black, fontSize: 9, height: 1.15),
       ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
@@ -2148,11 +2166,7 @@ class _TechnicalWallPainter extends CustomPainter {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: TextStyle(
-          color: Colors.black,
-          fontSize: fontSize,
-          height: 1.15,
-        ),
+        style: TextStyle(color: Colors.black, fontSize: fontSize, height: 1.15),
       ),
       textAlign: align,
       textDirection: TextDirection.ltr,

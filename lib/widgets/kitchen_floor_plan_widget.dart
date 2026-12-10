@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 class KitchenFloorPlanWidget extends StatefulWidget {
@@ -18,12 +17,10 @@ class KitchenFloorPlanWidget extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onLayoutChanged;
 
   @override
-  State<KitchenFloorPlanWidget> createState() =>
-      _KitchenFloorPlanWidgetState();
+  State<KitchenFloorPlanWidget> createState() => _KitchenFloorPlanWidgetState();
 }
 
-class _KitchenFloorPlanWidgetState
-    extends State<KitchenFloorPlanWidget> {
+class _KitchenFloorPlanWidgetState extends State<KitchenFloorPlanWidget> {
   static const List<String> _sideNames = ['A', 'B', 'C', 'D'];
 
   late Map<String, double> _sideLengths;
@@ -46,31 +43,25 @@ class _KitchenFloorPlanWidgetState
 
     _sideLengths = {
       for (final side in _sideNames)
-        side: ((initial['sideLengths'] as Map?)?[side] as num?)
-                ?.toDouble() ??
+        side:
+            ((initial['sideLengths'] as Map?)?[side] as num?)?.toDouble() ??
             3000,
     };
 
     _activeSides = Set<String>.from(
-      (initial['activeSides'] as List?)?.cast<String>() ??
-          ['A', 'D'],
+      (initial['activeSides'] as List?)?.cast<String>() ?? ['A', 'D'],
     );
 
-    _selectedShape =
-        initial['shape'] as String? ?? 'L-shaped';
+    _selectedShape = initial['shape'] as String? ?? 'L-shaped';
 
     final island = initial['island'] as Map?;
 
     if (island != null) {
       _islandEnabled = island['enabled'] == true;
-      _islandWidth =
-          (island['width'] as num?)?.toDouble() ?? 1800;
-      _islandDepth =
-          (island['depth'] as num?)?.toDouble() ?? 900;
-      _islandX =
-          (island['x'] as num?)?.toDouble() ?? 0.5;
-      _islandY =
-          (island['y'] as num?)?.toDouble() ?? 0.5;
+      _islandWidth = (island['width'] as num?)?.toDouble() ?? 1800;
+      _islandDepth = (island['depth'] as num?)?.toDouble() ?? 900;
+      _islandX = (island['x'] as num?)?.toDouble() ?? 0.5;
+      _islandY = (island['y'] as num?)?.toDouble() ?? 0.5;
       _islandRotated = island['rotated'] == true;
     }
   }
@@ -82,10 +73,13 @@ class _KitchenFloorPlanWidgetState
     final initial = widget.initialLayout ?? {};
     _sideLengths = {
       for (final side in _sideNames)
-        side: ((initial['sideLengths'] as Map?)?[side] as num?)?.toDouble() ?? 3000,
+        side:
+            ((initial['sideLengths'] as Map?)?[side] as num?)?.toDouble() ??
+            3000,
     };
     _activeSides = Set<String>.from(
-      (initial['activeSides'] as List?)?.whereType<String>() ?? const ['A', 'D'],
+      (initial['activeSides'] as List?)?.whereType<String>() ??
+          const ['A', 'D'],
     );
     _selectedShape = initial['shape'] as String? ?? 'L-shaped';
 
@@ -153,12 +147,8 @@ class _KitchenFloorPlanWidgetState
         content: TextField(
           controller: controller,
           autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-          ),
-          decoration: const InputDecoration(
-            labelText: 'Wall length (mm)',
-          ),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Wall length (mm)'),
         ),
         actions: [
           TextButton(
@@ -167,8 +157,7 @@ class _KitchenFloorPlanWidgetState
           ),
           FilledButton(
             onPressed: () {
-              final parsed =
-                  double.tryParse(controller.text.trim());
+              final parsed = double.tryParse(controller.text.trim());
 
               if (parsed == null || parsed <= 0) return;
 
@@ -209,8 +198,7 @@ class _KitchenFloorPlanWidgetState
           children: [
             TextField(
               controller: widthController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(
+              keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
               decoration: const InputDecoration(
@@ -220,13 +208,10 @@ class _KitchenFloorPlanWidgetState
             const SizedBox(height: 12),
             TextField(
               controller: depthController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(
+              keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(
-                labelText: 'Island depth (mm)',
-              ),
+              decoration: const InputDecoration(labelText: 'Island depth (mm)'),
             ),
           ],
         ),
@@ -237,15 +222,10 @@ class _KitchenFloorPlanWidgetState
           ),
           FilledButton(
             onPressed: () {
-              final width =
-                  double.tryParse(widthController.text.trim());
-              final depth =
-                  double.tryParse(depthController.text.trim());
+              final width = double.tryParse(widthController.text.trim());
+              final depth = double.tryParse(depthController.text.trim());
 
-              if (width == null ||
-                  depth == null ||
-                  width <= 0 ||
-                  depth <= 0) {
+              if (width == null || depth == null || width <= 0 || depth <= 0) {
                 return;
               }
 
@@ -342,8 +322,7 @@ class _KitchenFloorPlanWidgetState
                 return FilterChip(
                   label: Text('Side $side'),
                   selected: _activeSides.contains(side),
-                  onSelected: (selected) =>
-                      _toggleSide(side, selected),
+                  onSelected: (selected) => _toggleSide(side, selected),
                 );
               }).toList(),
             ),
@@ -396,21 +375,23 @@ class _KitchenFloorPlanWidgetState
                       ),
                       if (_islandEnabled)
                         Positioned(
-                          left: (_islandX * size.width)
-                              .clamp(0.0, size.width - 90),
-                          top: (_islandY * size.height)
-                              .clamp(0.0, size.height - 60),
+                          left: (_islandX * size.width).clamp(
+                            0.0,
+                            size.width - 90,
+                          ),
+                          top: (_islandY * size.height).clamp(
+                            0.0,
+                            size.height - 60,
+                          ),
                           child: GestureDetector(
                             onPanUpdate: (details) {
                               setState(() {
-                                _islandX = (_islandX +
-                                        details.delta.dx /
-                                            size.width)
-                                    .clamp(0.05, 0.85);
-                                _islandY = (_islandY +
-                                        details.delta.dy /
-                                            size.height)
-                                    .clamp(0.05, 0.85);
+                                _islandX =
+                                    (_islandX + details.delta.dx / size.width)
+                                        .clamp(0.05, 0.85);
+                                _islandY =
+                                    (_islandY + details.delta.dy / size.height)
+                                        .clamp(0.05, 0.85);
                               });
                             },
                             onPanEnd: (_) => _notifyChanged(),
@@ -422,13 +403,10 @@ class _KitchenFloorPlanWidgetState
                                     .colorScheme
                                     .tertiaryContainer,
                                 border: Border.all(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
+                                  color: Theme.of(context).colorScheme.tertiary,
                                   width: 2,
                                 ),
-                                borderRadius:
-                                    BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(6),
                               ),
                               child: const Center(
                                 child: Text(
@@ -510,10 +488,7 @@ class _KitchenFloorPlanWidgetState
                 'Drag the island inside the plan to position it. '
                 'The drawing is a layout guide; final clearances '
                 'must be checked using actual room measurements.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                ),
+                style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
           ],
@@ -559,10 +534,13 @@ class _KitchenFloorPlanWidgetState
                 color: selected
                     ? Theme.of(context).colorScheme.primary
                     : active
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : Theme.of(context).colorScheme.surfaceContainerHighest,
                 border: selected
-                    ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
+                    ? Border.all(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 2,
+                      )
                     : null,
                 borderRadius: BorderRadius.circular(6),
               ),
@@ -572,7 +550,9 @@ class _KitchenFloorPlanWidgetState
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: selected ? Theme.of(context).colorScheme.onPrimary : null,
+                  color: selected
+                      ? Theme.of(context).colorScheme.onPrimary
+                      : null,
                   fontWeight: FontWeight.bold,
                   fontSize: 10,
                 ),
@@ -629,8 +609,8 @@ class _FloorPlanPainter extends CustomPainter {
         selectedSide == side
             ? selectedPaint
             : activeSides.contains(side)
-                ? wallPaint
-                : inactivePaint,
+            ? wallPaint
+            : inactivePaint,
       );
     }
 
@@ -645,8 +625,59 @@ class _FloorPlanPainter extends CustomPainter {
       ..strokeWidth = 1;
     canvas.drawRect(Rect.fromLTRB(left, top, right, bottom), outlinePaint);
 
-    // Draw each cabinet as a top-view block, positioned from its saved
-    // wall-elevation x coordinate and scaled against that wall's length.
+    // Floor-level cabinet footprints are positioned with corner returns.
+    // A carcass on one wall starts after the depth of the carcass meeting it
+    // on the adjacent wall. The stored cabinet width/depth are never changed.
+    final floorFootprints = <MapEntry<String, Rect>>[];
+
+    double cornerDepth(String side, {required bool atStart}) {
+      final wall = _wallForSide(side);
+      if (wall == null) return 0;
+      final length =
+          (wall['length'] as num?)?.toDouble() ?? (sideLengths[side] ?? 3000);
+      final cabinets = (wall['cabinets'] as List? ?? [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((cabinet) {
+            final type = cabinet['type'] as String? ?? 'Base';
+            if (_isOverheadType(type) || type == 'Spacer') return false;
+            final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
+            final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
+            if (width <= 0) return false;
+            return atStart ? x <= 0.5 : (x + width) >= length - 0.5;
+          })
+          .toList();
+      if (cabinets.isEmpty) return 0;
+      cabinets.sort((a, b) {
+        final ax = (a['x'] as num?)?.toDouble() ?? 0;
+        final bx = (b['x'] as num?)?.toDouble() ?? 0;
+        return atStart ? ax.compareTo(bx) : bx.compareTo(ax);
+      });
+      return (cabinets.first['depth'] as num?)?.toDouble() ?? 0;
+    }
+
+    // Each side is measured from its first corner in the plan:
+    // A: top-left -> top-right; B: top-right -> bottom-right;
+    // C: bottom-right -> bottom-left; D: bottom-left -> top-left.
+    final cornerOffsets = <String, (double, double)>{
+      'A': (cornerDepth('D', atStart: false), cornerDepth('B', atStart: true)),
+      'B': (cornerDepth('A', atStart: false), cornerDepth('C', atStart: true)),
+      'C': (cornerDepth('B', atStart: false), cornerDepth('D', atStart: true)),
+      'D': (cornerDepth('C', atStart: false), cornerDepth('A', atStart: true)),
+    };
+
+    double positiveRoomDimension(Iterable<String> sides, double fallback) {
+      final values = sides
+          .map((side) => sideLengths[side] ?? 0)
+          .where((value) => value > 0)
+          .toList();
+      if (values.isEmpty) return fallback;
+      return values.reduce((a, b) => a + b) / values.length;
+    }
+
+    final horizontalRoomMm = positiveRoomDimension(const ['A', 'C'], 3000);
+    final verticalRoomMm = positiveRoomDimension(const ['B', 'D'], 3000);
+
     for (final side in const ['A', 'B', 'C', 'D']) {
       final wall = _wallForSide(side);
       if (wall == null || !activeSides.contains(side)) continue;
@@ -659,9 +690,15 @@ class _FloorPlanPainter extends CustomPainter {
           : (sideLengths[side] ?? 3000);
       if (wallLength <= 0) continue;
 
-      final sidePixels = (side == 'A' || side == 'C')
-          ? planWidth
-          : planHeight;
+      final horizontal = side == 'A' || side == 'C';
+      final sidePixels = horizontal ? planWidth : planHeight;
+      final offsets = cornerOffsets[side] ?? (0.0, 0.0);
+      final startOffset = offsets.$1;
+
+      // Depth is scaled against the room dimension perpendicular to the wall,
+      // rather than incorrectly using the wall's own run length.
+      final perpendicularMm = horizontal ? verticalRoomMm : horizontalRoomMm;
+      final perpendicularPixels = horizontal ? planHeight : planWidth;
 
       for (final rawCabinet in rawCabinets) {
         if (rawCabinet is! Map) continue;
@@ -673,23 +710,27 @@ class _FloorPlanPainter extends CustomPainter {
           continue;
         }
 
-        final startPx = (xMm / wallLength * sidePixels)
+        final type = cabinet['type'] as String? ?? 'Base';
+        final isFloorLevel = !_isOverheadType(type) && type != 'Spacer';
+        final effectiveStartMm = xMm + (isFloorLevel ? startOffset : 0);
+        final effectiveEndMm = effectiveStartMm + widthMm;
+
+        final startPx = (effectiveStartMm / wallLength * sidePixels)
             .clamp(0.0, sidePixels)
             .toDouble();
-        final endPx = ((xMm + widthMm) / wallLength * sidePixels)
+        final endPx = (effectiveEndMm / wallLength * sidePixels)
             .clamp(0.0, sidePixels)
             .toDouble();
         if (endPx - startPx < 1) continue;
 
-        final depthPx = (depthMm / wallLength * sidePixels)
-            .clamp(9.0, 30.0)
+        final depthPx = (depthMm / perpendicularMm * perpendicularPixels)
+            .clamp(0.0, perpendicularPixels)
             .toDouble();
-        final type = cabinet['type'] as String? ?? 'Base';
         final fillColor = type == 'Overhead' || type == 'Wall'
             ? const Color(0xFFDCE8F8)
             : type.toLowerCase().contains('pantry')
-                ? const Color(0xFFFFE5B8)
-                : const Color(0xFFDDEBDD);
+            ? const Color(0xFFFFE5B8)
+            : const Color(0xFFDDEBDD);
         final blockPaint = Paint()..color = fillColor;
         final borderPaint = Paint()
           ..color = const Color(0xFF34465F)
@@ -722,7 +763,7 @@ class _FloorPlanPainter extends CustomPainter {
               bottom - 5,
             );
             break;
-          default: // Side D runs from the bottom corner upwards.
+          default:
             rect = Rect.fromLTRB(
               left + 5,
               bottom - endPx,
@@ -734,7 +775,10 @@ class _FloorPlanPainter extends CustomPainter {
         canvas.drawRect(rect, blockPaint);
         canvas.drawRect(rect, borderPaint);
 
-        // Show the cabinet width inside the block where there is room.
+        if (isFloorLevel) {
+          floorFootprints.add(MapEntry(side, rect));
+        }
+
         if (rect.width >= 25 && rect.height >= 12) {
           final label = TextPainter(
             text: TextSpan(
@@ -754,14 +798,49 @@ class _FloorPlanPainter extends CustomPainter {
           if (side == 'B' || side == 'D') {
             canvas.rotate(-1.57079632679);
           }
-          label.paint(
-            canvas,
-            Offset(-label.width / 2, -label.height / 2),
-          );
+          label.paint(canvas, Offset(-label.width / 2, -label.height / 2));
           canvas.restore();
         }
       }
     }
+
+    // Only actual area intersections are highlighted. Cabinets that meet
+    // after the corner offset touch without being treated as overlapping.
+    const adjacentPairs = <(String, String)>[
+      ('A', 'B'),
+      ('B', 'C'),
+      ('C', 'D'),
+      ('D', 'A'),
+    ];
+    final conflictFill = Paint()
+      ..color = const Color(0x66E53935)
+      ..style = PaintingStyle.fill;
+    final conflictBorder = Paint()
+      ..color = const Color(0xFFE53935)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+
+    for (final pair in adjacentPairs) {
+      final firstRects = floorFootprints
+          .where((entry) => entry.key == pair.$1)
+          .map((entry) => entry.value);
+      final secondRects = floorFootprints
+          .where((entry) => entry.key == pair.$2)
+          .map((entry) => entry.value);
+      for (final firstRect in firstRects) {
+        for (final secondRect in secondRects) {
+          final overlap = firstRect.intersect(secondRect);
+          if (overlap.width > 0.5 && overlap.height > 0.5) {
+            canvas.drawRect(overlap, conflictFill);
+            canvas.drawRect(overlap, conflictBorder);
+          }
+        }
+      }
+    }
+  }
+
+  bool _isOverheadType(String type) {
+    return type == 'Overhead' || type == 'Wall';
   }
 
   Map<String, dynamic>? _wallForSide(String side) {
