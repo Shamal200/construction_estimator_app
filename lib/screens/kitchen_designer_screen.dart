@@ -504,10 +504,15 @@ class _KitchenProjectEditorScreenState
               final clearance =
                   (design['clearance'] as num?)?.toDouble() ?? 600;
 
+              final cornerOffsets = _cornerOffsetsForWalls(walls);
               final cornerIssues = _checkCornerConflicts(walls: walls);
+              final selectedOffsets =
+                  cornerOffsets[selectedWall?['side'] as String?] ?? (0.0, 0.0);
 
               final elevation = _WallElevation(
                 projectIssues: cornerIssues,
+                cornerStartOffset: selectedOffsets.$1,
+                cornerEndOffset: selectedOffsets.$2,
                 wall: selectedWall,
                 clearance: clearance,
                 onEditClearance: () => _editClearance(clearance),
@@ -1205,6 +1210,8 @@ List<String> _checkKitchenLayout({
   required double wallHeight,
   required double clearance,
   required String alignment,
+  required double cornerStartOffset,
+  required double cornerEndOffset,
 }) {
   final issues = <String>[];
   final pantryEnd = _pantryEnd(cabinets);
@@ -1231,11 +1238,14 @@ List<String> _checkKitchenLayout({
       issues.add('$name has an invalid height or depth.');
     }
 
-    final wallPosition = x + (isOverhead ? pantryEnd : 0);
+    final wallPosition =
+        x +
+        (isOverhead ? pantryEnd : (type == 'Spacer' ? 0 : cornerStartOffset));
     if (wallPosition < 0) {
       issues.add('$name starts before the wall boundary.');
     }
-    if (wallPosition + width > wallLength + 0.5) {
+    final permittedEnd = wallLength - (isOverhead ? 0 : cornerEndOffset);
+    if (wallPosition + width > permittedEnd + 0.5) {
       issues.add('$name extends beyond the wall width.');
     }
     if (height > wallHeight + 0.5) {
@@ -1307,9 +1317,9 @@ List<String> _checkKitchenLayout({
   return issues;
 }
 
-List<String> _checkCornerConflicts({
-  required List<Map<String, dynamic>> walls,
-}) {
+Map<String, (double, double)> _cornerOffsetsForWalls(
+  List<Map<String, dynamic>> walls,
+) {
   Map<String, dynamic>? wallFor(String side) {
     for (final wall in walls) {
       if (wall['side'] == side) return wall;
@@ -1320,17 +1330,17 @@ List<String> _checkCornerConflicts({
   double cornerDepth(String side, {required bool atStart}) {
     final wall = wallFor(side);
     if (wall == null) return 0;
-    final length = (wall['length'] as num?)?.toDouble() ?? 0;
+
+    // Cabinet x values are measured from the usable run AFTER the start
+    // corner clearance. Therefore the first/last cabinet is identified by
+    // its relative placement, not by comparing it with the full wall length.
     final cabinets = (wall['cabinets'] as List? ?? [])
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .where((cabinet) {
           final type = cabinet['type'] as String? ?? 'Base';
-          if (type == 'Spacer' || _isOverhead(cabinet)) return false;
-          final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
           final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
-          if (width <= 0) return false;
-          return atStart ? x <= 0.5 : x + width >= length - 0.5;
+          return type != 'Spacer' && !_isOverhead(cabinet) && width > 0;
         })
         .toList();
 
@@ -1338,21 +1348,36 @@ List<String> _checkCornerConflicts({
     cabinets.sort((a, b) {
       final ax = (a['x'] as num?)?.toDouble() ?? 0;
       final bx = (b['x'] as num?)?.toDouble() ?? 0;
-      return atStart ? ax.compareTo(bx) : bx.compareTo(ax);
+      if (atStart) return ax.compareTo(bx);
+      final aEnd = ax + ((a['width'] as num?)?.toDouble() ?? 0);
+      final bEnd = bx + ((b['width'] as num?)?.toDouble() ?? 0);
+      return bEnd.compareTo(aEnd);
     });
     return (cabinets.first['depth'] as num?)?.toDouble() ?? 0;
   }
 
-  // Run direction follows the top-view perimeter: A, B, C, D.
-  // Each wall reserves the depth of the carcass on its adjoining wall.
-  final offsets = <String, (double, double)>{
+  // Wall direction follows the perimeter: A, B, C, D.
+  return {
     'A': (cornerDepth('D', atStart: false), cornerDepth('B', atStart: true)),
     'B': (cornerDepth('A', atStart: false), cornerDepth('C', atStart: true)),
     'C': (cornerDepth('B', atStart: false), cornerDepth('D', atStart: true)),
     'D': (cornerDepth('C', atStart: false), cornerDepth('A', atStart: true)),
   };
+}
 
+List<String> _checkCornerConflicts({
+  required List<Map<String, dynamic>> walls,
+}) {
+  final offsets = _cornerOffsetsForWalls(walls);
   final issues = <String>[];
+
+  Map<String, dynamic>? wallFor(String side) {
+    for (final wall in walls) {
+      if (wall['side'] == side) return wall;
+    }
+    return null;
+  }
+
   for (final side in const ['A', 'B', 'C', 'D']) {
     final wall = wallFor(side);
     if (wall == null) continue;
@@ -1366,10 +1391,10 @@ List<String> _checkCornerConflicts({
     final availableLength = wallLength - startOffset - endOffset;
 
     if (availableLength < 0) {
-      final totalOffset = startOffset + endOffset;
       issues.add(
         'Side $side corner offsets total '
-        '${totalOffset.toStringAsFixed(0)} mm, which is greater than the wall length.',
+        '${(startOffset + endOffset).toStringAsFixed(0)} mm, '
+        'which is greater than the wall length.',
       );
       continue;
     }
@@ -1389,7 +1414,7 @@ List<String> _checkCornerConflicts({
 
       final positionedEnd = x + startOffset + width;
       final permittedEnd = wallLength - endOffset;
-      if (positionedEnd > permittedEnd + 0.5) {
+      if (x < -0.5 || positionedEnd > permittedEnd + 0.5) {
         final name = cabinet['name'] as String? ?? 'Cabinet';
         issues.add(
           '$name on Side $side does not fit after the automatic corner '
@@ -1413,10 +1438,14 @@ class _WallElevation extends StatefulWidget {
     required this.onAddCabinet,
     required this.onDeleteCabinet,
     this.projectIssues = const [],
+    required this.cornerStartOffset,
+    required this.cornerEndOffset,
   });
 
   final Map<String, dynamic>? wall;
   final List<String> projectIssues;
+  final double cornerStartOffset;
+  final double cornerEndOffset;
   final double clearance;
   final VoidCallback onEditClearance;
   final ValueChanged<String?>? onAlignmentChanged;
@@ -1457,6 +1486,8 @@ class _WallElevationState extends State<_WallElevation> {
         wallHeight: wallHeight,
         clearance: widget.clearance,
         alignment: selectedAlignment,
+        cornerStartOffset: widget.cornerStartOffset,
+        cornerEndOffset: widget.cornerEndOffset,
       ),
       ...widget.projectIssues,
     ];
@@ -1517,11 +1548,16 @@ class _WallElevationState extends State<_WallElevation> {
                     onChanged: widget.onAlignmentChanged,
                   ),
                 ),
+                Text(
+                  'Corner clearance: ${widget.cornerStartOffset.toStringAsFixed(0)} mm / ${widget.cornerEndOffset.toStringAsFixed(0)} mm',
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: Theme.of(context).colorScheme.tertiary),
+                ),
                 TextButton.icon(
                   onPressed: widget.onEditClearance,
                   icon: const Icon(Icons.straighten),
                   label: Text(
-                    'Clearance: ${widget.clearance.toStringAsFixed(0)} mm',
+                    'Working clearance: ${widget.clearance.toStringAsFixed(0)} mm',
                   ),
                 ),
                 FilledButton.icon(
@@ -1573,6 +1609,8 @@ class _WallElevationState extends State<_WallElevation> {
                         cabinets: cabinets,
                         clearance: widget.clearance,
                         alignment: selectedAlignment,
+                        cornerStartOffset: widget.cornerStartOffset,
+                        cornerEndOffset: widget.cornerEndOffset,
                       )
                     : _buildLayout(
                         context,
@@ -1582,6 +1620,8 @@ class _WallElevationState extends State<_WallElevation> {
                         floorCabinets: floorCabinets,
                         clearance: widget.clearance,
                         alignment: selectedAlignment,
+                        cornerStartOffset: widget.cornerStartOffset,
+                        cornerEndOffset: widget.cornerEndOffset,
                       ),
               ),
             ),
@@ -1701,6 +1741,8 @@ class _WallElevationState extends State<_WallElevation> {
     required List<Map<String, dynamic>> floorCabinets,
     required double clearance,
     required String alignment,
+    required double cornerStartOffset,
+    required double cornerEndOffset,
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1726,16 +1768,60 @@ class _WallElevationState extends State<_WallElevation> {
                     Positioned.fill(
                       child: CustomPaint(painter: _WallPainter()),
                     ),
+                    if (cornerStartOffset > 0)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: cornerStartOffset * actualScale,
+                        child: Container(
+                          color: Colors.amber.withValues(alpha: 0.22),
+                          alignment: Alignment.topCenter,
+                          child: const Text(
+                            'CORNER CLEARANCE',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 8, color: Colors.brown),
+                          ),
+                        ),
+                      ),
+                    if (cornerEndOffset > 0)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: cornerEndOffset * actualScale,
+                        child: Container(
+                          color: Colors.amber.withValues(alpha: 0.22),
+                          alignment: Alignment.topCenter,
+                          child: const Text(
+                            'CORNER CLEARANCE',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 8, color: Colors.brown),
+                          ),
+                        ),
+                      ),
                     ...cabinets.map((cabinet) {
                       final type = cabinet['type'] as String? ?? 'Base';
                       final isOverhead = _isOverhead(cabinet);
                       final pantryEnd = _pantryEnd(cabinets);
                       final x =
                           ((cabinet['x'] as num).toDouble() +
-                              (isOverhead ? pantryEnd : 0)) *
+                              (isOverhead
+                                  ? pantryEnd
+                                  : (type == 'Spacer'
+                                        ? 0
+                                        : cornerStartOffset))) *
                           actualScale;
-                      final width =
-                          (cabinet['width'] as num).toDouble() * actualScale;
+                      final storedWidth = (cabinet['width'] as num).toDouble();
+                      final visibleWidth = (!isOverhead && type != 'Spacer')
+                          ? (wallLength -
+                                    cornerEndOffset -
+                                    (cabinet['x'] as num).toDouble() -
+                                    (type == 'Spacer' ? 0 : cornerStartOffset))
+                                .clamp(0.0, storedWidth)
+                                .toDouble()
+                          : storedWidth;
+                      final width = visibleWidth * actualScale;
                       final baseTop = _baseTop(floorCabinets);
                       final pantryTop = _pantryTop(cabinets);
                       final overheadTop = alignment == 'pantry' && pantryTop > 0
@@ -1852,6 +1938,8 @@ class _TechnicalWallDrawing extends StatelessWidget {
     required this.cabinets,
     required this.clearance,
     required this.alignment,
+    required this.cornerStartOffset,
+    required this.cornerEndOffset,
   });
 
   final double wallLength;
@@ -1859,6 +1947,8 @@ class _TechnicalWallDrawing extends StatelessWidget {
   final List<Map<String, dynamic>> cabinets;
   final double clearance;
   final String alignment;
+  final double cornerStartOffset;
+  final double cornerEndOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -1890,6 +1980,8 @@ class _TechnicalWallDrawing extends StatelessWidget {
                   cabinets: cabinets,
                   clearance: clearance,
                   alignment: alignment,
+                  cornerStartOffset: cornerStartOffset,
+                  cornerEndOffset: cornerEndOffset,
                   scale: actualScale,
                 ),
               ),
@@ -1908,6 +2000,8 @@ class _TechnicalWallPainter extends CustomPainter {
     required this.cabinets,
     required this.clearance,
     required this.alignment,
+    required this.cornerStartOffset,
+    required this.cornerEndOffset,
     required this.scale,
   });
 
@@ -1916,6 +2010,8 @@ class _TechnicalWallPainter extends CustomPainter {
   final List<Map<String, dynamic>> cabinets;
   final double clearance;
   final String alignment;
+  final double cornerStartOffset;
+  final double cornerEndOffset;
   final double scale;
 
   @override
@@ -1938,6 +2034,53 @@ class _TechnicalWallPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     canvas.drawRect(wallRect, line);
+
+    // Corner-clearance zones are reserved empty areas. They are measured
+    // from the adjacent wall carcass depth and cabinets begin after them.
+    final clearanceFill = Paint()
+      ..color = const Color(0x55FFC107)
+      ..style = PaintingStyle.fill;
+    final clearanceBorder = Paint()
+      ..color = const Color(0xFFB77900)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    if (cornerStartOffset > 0) {
+      final r = Rect.fromLTWH(
+        wallRect.left,
+        wallRect.top,
+        cornerStartOffset * scale,
+        wallRect.height,
+      );
+      canvas.drawRect(r, clearanceFill);
+      canvas.drawRect(r, clearanceBorder);
+      _drawHorizontalDimension(
+        canvas,
+        x1: r.left,
+        x2: r.right,
+        y: wallRect.top - 12,
+        label: 'CLEARANCE ${cornerStartOffset.toStringAsFixed(0)} mm',
+        paint: thin,
+      );
+    }
+    if (cornerEndOffset > 0) {
+      final r = Rect.fromLTWH(
+        wallRect.right - cornerEndOffset * scale,
+        wallRect.top,
+        cornerEndOffset * scale,
+        wallRect.height,
+      );
+      canvas.drawRect(r, clearanceFill);
+      canvas.drawRect(r, clearanceBorder);
+      _drawHorizontalDimension(
+        canvas,
+        x1: r.left,
+        x2: r.right,
+        y: wallRect.top - 12,
+        label: 'CLEARANCE ${cornerEndOffset.toStringAsFixed(0)} mm',
+        paint: thin,
+      );
+    }
+
     final baseHeight = _baseTop(cabinets);
     final pantryHeight = _pantryTop(cabinets);
     final pantryEnd = _pantryEnd(cabinets);
@@ -1950,8 +2093,14 @@ class _TechnicalWallPainter extends CustomPainter {
       final type = cabinet['type'] as String? ?? 'Base';
       final overhead = _isOverhead(cabinet);
       final spacer = type == 'Spacer';
-      final xMm = (cabinet['x'] as num).toDouble() + (overhead ? pantryEnd : 0);
-      final widthMm = (cabinet['width'] as num).toDouble();
+      final xMm =
+          (cabinet['x'] as num).toDouble() +
+          (overhead ? pantryEnd : (spacer ? 0 : cornerStartOffset));
+      final storedWidthMm = (cabinet['width'] as num).toDouble();
+      final availableEndMm = wallLength - cornerEndOffset;
+      final widthMm = (!overhead && !spacer)
+          ? (availableEndMm - xMm).clamp(0.0, storedWidthMm).toDouble()
+          : storedWidthMm;
       final heightMm = overhead
           ? (overheadTop - overheadBottom).clamp(1.0, wallHeight)
           : (spacer ? baseHeight : (cabinet['height'] as num).toDouble());
@@ -2183,6 +2332,8 @@ class _TechnicalWallPainter extends CustomPainter {
         oldDelegate.wallHeight != wallHeight ||
         oldDelegate.clearance != clearance ||
         oldDelegate.alignment != alignment ||
+        oldDelegate.cornerStartOffset != cornerStartOffset ||
+        oldDelegate.cornerEndOffset != cornerEndOffset ||
         oldDelegate.scale != scale ||
         oldDelegate.cabinets != cabinets;
   }

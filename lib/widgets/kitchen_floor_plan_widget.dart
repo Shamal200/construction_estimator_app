@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 class KitchenFloorPlanWidget extends StatefulWidget {
@@ -578,7 +580,8 @@ class _FloorPlanPainter extends CustomPainter {
   final List<Map<String, dynamic>> walls;
   final Map<String, double> sideLengths;
 
-  static const double _margin = 35;
+  // Leave room around the room outline for architectural dimension strings.
+  static const double _margin = 68;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -633,25 +636,26 @@ class _FloorPlanPainter extends CustomPainter {
     double cornerDepth(String side, {required bool atStart}) {
       final wall = _wallForSide(side);
       if (wall == null) return 0;
-      final length =
-          (wall['length'] as num?)?.toDouble() ?? (sideLengths[side] ?? 3000);
+      // Cabinet x values are measured from the usable-run boundary after
+      // corner clearance. Find the nearest floor-level cabinet by placement
+      // order; do not compare its end with the physical wall length.
       final cabinets = (wall['cabinets'] as List? ?? [])
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .where((cabinet) {
             final type = cabinet['type'] as String? ?? 'Base';
-            if (_isOverheadType(type) || type == 'Spacer') return false;
-            final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
-            final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
-            if (width <= 0) return false;
-            return atStart ? x <= 0.5 : (x + width) >= length - 0.5;
+            if (!_usesCornerOffset(type)) return false;
+            return ((cabinet['width'] as num?)?.toDouble() ?? 0) > 0;
           })
           .toList();
       if (cabinets.isEmpty) return 0;
       cabinets.sort((a, b) {
         final ax = (a['x'] as num?)?.toDouble() ?? 0;
         final bx = (b['x'] as num?)?.toDouble() ?? 0;
-        return atStart ? ax.compareTo(bx) : bx.compareTo(ax);
+        if (atStart) return ax.compareTo(bx);
+        final aEnd = ax + ((a['width'] as num?)?.toDouble() ?? 0);
+        final bEnd = bx + ((b['width'] as num?)?.toDouble() ?? 0);
+        return bEnd.compareTo(aEnd);
       });
       return (cabinets.first['depth'] as num?)?.toDouble() ?? 0;
     }
@@ -693,7 +697,16 @@ class _FloorPlanPainter extends CustomPainter {
       final horizontal = side == 'A' || side == 'C';
       final sidePixels = horizontal ? planWidth : planHeight;
       final offsets = cornerOffsets[side] ?? (0.0, 0.0);
-      final startOffset = offsets.$1;
+      final startOffset = side == 'C' ? offsets.$2 : offsets.$1;
+      final endOffset = side == 'C' ? offsets.$1 : offsets.$2;
+
+      // Cabinet placement x is measured from the usable run, after the
+      // start-side corner clearance. Convert it to the wall coordinate once,
+      // then stop the footprint at the opposite corner-clearance boundary.
+      // Do not alter the stored cabinet width or depth.
+      final usableEndMm = (wallLength - endOffset)
+          .clamp(0.0, wallLength)
+          .toDouble();
 
       // Depth is scaled against the room dimension perpendicular to the wall,
       // rather than incorrectly using the wall's own run length.
@@ -706,14 +719,23 @@ class _FloorPlanPainter extends CustomPainter {
         final xMm = (cabinet['x'] as num?)?.toDouble() ?? 0;
         final widthMm = (cabinet['width'] as num?)?.toDouble() ?? 0;
         final depthMm = (cabinet['depth'] as num?)?.toDouble() ?? 600;
-        if (widthMm <= 0 || xMm >= wallLength || xMm + widthMm <= 0) {
-          continue;
-        }
+        if (widthMm <= 0) continue;
 
         final type = cabinet['type'] as String? ?? 'Base';
-        final isFloorLevel = !_isOverheadType(type) && type != 'Spacer';
+        final isFloorLevel = _usesCornerOffset(type);
+
+        // xMm is relative to the usable run, whose origin is the corner
+        // clearance boundary. Apply that start clearance once. The far end
+        // is clipped at the opposite adjacent-wall carcass depth so a
+        // cabinet cannot intrude into either corner-return zone.
         final effectiveStartMm = xMm + (isFloorLevel ? startOffset : 0);
-        final effectiveEndMm = effectiveStartMm + widthMm;
+        final effectiveEndMm = isFloorLevel
+            ? math.min(effectiveStartMm + widthMm, usableEndMm)
+            : effectiveStartMm + widthMm;
+        if (effectiveEndMm <= effectiveStartMm ||
+            effectiveStartMm >= wallLength) {
+          continue;
+        }
 
         final startPx = (effectiveStartMm / wallLength * sidePixels)
             .clamp(0.0, sidePixels)
@@ -757,9 +779,9 @@ class _FloorPlanPainter extends CustomPainter {
             break;
           case 'C':
             rect = Rect.fromLTRB(
-              right - endPx,
+              left + startPx,
               bottom - 5 - depthPx,
-              right - startPx,
+              left + endPx,
               bottom - 5,
             );
             break;
@@ -776,7 +798,45 @@ class _FloorPlanPainter extends CustomPainter {
         canvas.drawRect(rect, borderPaint);
 
         if (isFloorLevel) {
-          floorFootprints.add(MapEntry(side, rect));
+          // Collision geometry uses the actual wall-face boundary, not the
+          // 5px visual inset used to keep cabinet borders off the wall stroke.
+          // This prevents a harmless drawing inset from being reported as
+          // a physical cabinet overlap.
+          late Rect collisionRect;
+          switch (side) {
+            case 'A':
+              collisionRect = Rect.fromLTRB(
+                left + startPx,
+                top,
+                left + endPx,
+                top + depthPx,
+              );
+              break;
+            case 'B':
+              collisionRect = Rect.fromLTRB(
+                right - depthPx,
+                top + startPx,
+                right,
+                top + endPx,
+              );
+              break;
+            case 'C':
+              collisionRect = Rect.fromLTRB(
+                left + startPx,
+                bottom - depthPx,
+                left + endPx,
+                bottom,
+              );
+              break;
+            default:
+              collisionRect = Rect.fromLTRB(
+                left,
+                bottom - endPx,
+                left + depthPx,
+                bottom - startPx,
+              );
+          }
+          floorFootprints.add(MapEntry(side, collisionRect));
         }
 
         if (rect.width >= 25 && rect.height >= 12) {
@@ -800,6 +860,192 @@ class _FloorPlanPainter extends CustomPainter {
           }
           label.paint(canvas, Offset(-label.width / 2, -label.height / 2));
           canvas.restore();
+        }
+      }
+    }
+
+    // Dimension strings for the complete floor plan. These follow the same
+    // arrow, extension-line and millimetre-label convention as the wall
+    // elevation drawing. Cabinet measurements are the stored widths; corner
+    // returns are shown separately and never alter cabinet dimensions.
+    final dimensionPaint = Paint()
+      ..color = const Color(0xFF263238)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9;
+    final extensionPaint = Paint()
+      ..color = const Color(0xFF78909C)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.65;
+
+    void drawDimension(Offset p1, Offset p2, String label) {
+      canvas.drawLine(p1, p2, dimensionPaint);
+      const arrow = 3.5;
+      final dx = p2.dx - p1.dx;
+      final dy = p2.dy - p1.dy;
+      final length = math.sqrt(dx * dx + dy * dy);
+      if (length < 1) return;
+      final ux = dx / length;
+      final uy = dy / length;
+      final nx = -uy;
+      final ny = ux;
+      for (final point in [p1, p2]) {
+        final direction = point == p1 ? 1.0 : -1.0;
+        canvas.drawLine(
+          point,
+          Offset(
+            point.dx + direction * ux * arrow + nx * arrow,
+            point.dy + direction * uy * arrow + ny * arrow,
+          ),
+          dimensionPaint,
+        );
+        canvas.drawLine(
+          point,
+          Offset(
+            point.dx + direction * ux * arrow - nx * arrow,
+            point.dy + direction * uy * arrow - ny * arrow,
+          ),
+          dimensionPaint,
+        );
+      }
+      final text = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            color: Color(0xFF263238),
+            fontSize: 8,
+            fontWeight: FontWeight.w600,
+            backgroundColor: Color(0xFFF7F9FC),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 100);
+      canvas.save();
+      canvas.translate((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
+      if (dy.abs() > dx.abs()) canvas.rotate(-math.pi / 2);
+      text.paint(canvas, Offset(-text.width / 2, -text.height / 2 - 5));
+      canvas.restore();
+    }
+
+    void drawExtension(Offset from, Offset to) {
+      canvas.drawLine(from, to, extensionPaint);
+    }
+
+    for (final side in const ['A', 'B', 'C', 'D']) {
+      final wall = _wallForSide(side);
+      if (wall == null || !activeSides.contains(side)) continue;
+      final raw = wall['cabinets'];
+      if (raw is! List) continue;
+      final wallLength =
+          (wall['length'] as num?)?.toDouble() ?? (sideLengths[side] ?? 3000);
+      if (wallLength <= 0) continue;
+      final horizontal = side == 'A' || side == 'C';
+      final pixels = horizontal ? planWidth : planHeight;
+      final offsets = cornerOffsets[side] ?? (0.0, 0.0);
+      final startOffset = offsets.$1;
+      final endOffset = offsets.$2;
+
+      // Individual cabinet width dimensions, in wall order.
+      for (final item in raw.whereType<Map>()) {
+        final cabinet = Map<String, dynamic>.from(item);
+        final type = cabinet['type'] as String? ?? 'Base';
+        final x = (cabinet['x'] as num?)?.toDouble() ?? 0;
+        final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
+        if (width <= 0) continue;
+        final isFloor = _usesCornerOffset(type);
+        final wallFaceAllowanceMm = side == 'D'
+            ? (5.0 / pixels) * wallLength
+            : 0.0;
+        final fromMm = x + (isFloor ? startOffset + wallFaceAllowanceMm : 0);
+        final toMm = fromMm + width;
+        final fromPx = (fromMm / wallLength * pixels)
+            .clamp(0.0, pixels)
+            .toDouble();
+        final toPx = (toMm / wallLength * pixels).clamp(0.0, pixels).toDouble();
+        if (toPx - fromPx < 12) continue;
+        if (horizontal) {
+          final y = side == 'A' ? top - 17 : bottom + 17;
+          final x1 = side == 'A' ? left + fromPx : right - fromPx;
+          final x2 = side == 'A' ? left + toPx : right - toPx;
+          final p1 = Offset(x1, y);
+          final p2 = Offset(x2, y);
+          drawExtension(Offset(x1, side == 'A' ? top - 5 : bottom + 5), p1);
+          drawExtension(Offset(x2, side == 'A' ? top - 5 : bottom + 5), p2);
+          drawDimension(p1, p2, 'width.toStringAsFixed(0)');
+        } else {
+          final xLine = side == 'B' ? right + 17 : left - 17;
+          final y1 = side == 'B' ? top + fromPx : bottom - fromPx;
+          final y2 = side == 'B' ? top + toPx : bottom - toPx;
+          final p1 = Offset(xLine, y1);
+          final p2 = Offset(xLine, y2);
+          drawExtension(Offset(side == 'B' ? right + 5 : left - 5, y1), p1);
+          drawExtension(Offset(side == 'B' ? right + 5 : left - 5, y2), p2);
+          drawDimension(p1, p2, 'width.toStringAsFixed(0)');
+        }
+      }
+
+      // Overall wall length is on a second dimension row, outside the
+      // individual cabinet dimensions.
+      if (horizontal) {
+        final y = side == 'A' ? top - 39 : bottom + 39;
+        final p1 = Offset(left, y);
+        final p2 = Offset(right, y);
+        drawExtension(Offset(left, side == 'A' ? top - 5 : bottom + 5), p1);
+        drawExtension(Offset(right, side == 'A' ? top - 5 : bottom + 5), p2);
+        drawDimension(p1, p2, 'OVERALL ${wallLength.toStringAsFixed(0)} mm');
+      } else {
+        final xLine = side == 'B' ? right + 39 : left - 39;
+        final p1 = Offset(xLine, top);
+        final p2 = Offset(xLine, bottom);
+        drawExtension(Offset(side == 'B' ? right + 5 : left - 5, top), p1);
+        drawExtension(Offset(side == 'B' ? right + 5 : left - 5, bottom), p2);
+        drawDimension(p1, p2, 'OVERALL ${wallLength.toStringAsFixed(0)} mm');
+      }
+
+      // Mark the two corner-return clearances as separate dimensions.
+      if (startOffset > 0 || endOffset > 0) {
+        final startPx = startOffset / wallLength * pixels;
+        final endPx = endOffset / wallLength * pixels;
+        if (horizontal) {
+          final y = side == 'A' ? top - 55 : bottom + 55;
+          if (startOffset > 0) {
+            final a = side == 'A' ? left : right;
+            final b = side == 'A' ? left + startPx : right - startPx;
+            drawDimension(
+              Offset(a, y),
+              Offset(b, y),
+              'startOffset.toStringAsFixed(0)',
+            );
+          }
+          if (endOffset > 0) {
+            final a = side == 'A' ? right - endPx : left + endPx;
+            final b = side == 'A' ? right : left;
+            drawDimension(
+              Offset(a, y),
+              Offset(b, y),
+              '$endOffset.toStringAsFixed(0)',
+            );
+          }
+        } else {
+          final xLine = side == 'B' ? right + 55 : left - 55;
+          if (startOffset > 0) {
+            final a = side == 'B' ? top : bottom;
+            final b = side == 'B' ? top + startPx : bottom - startPx;
+            drawDimension(
+              Offset(xLine, a),
+              Offset(xLine, b),
+              '$startOffset.toStringAsFixed(0)',
+            );
+          }
+          if (endOffset > 0) {
+            final a = side == 'B' ? bottom - endPx : top + endPx;
+            final b = side == 'B' ? bottom : top;
+            drawDimension(
+              Offset(xLine, a),
+              Offset(xLine, b),
+              'endOffset.toStringAsFixed(0)',
+            );
+          }
         }
       }
     }
@@ -839,8 +1085,8 @@ class _FloorPlanPainter extends CustomPainter {
     }
   }
 
-  bool _isOverheadType(String type) {
-    return type == 'Overhead' || type == 'Wall';
+  bool _usesCornerOffset(String type) {
+    return type == 'Base' || type == 'Corner' || type == 'Tall pantry';
   }
 
   Map<String, dynamic>? _wallForSide(String side) {
