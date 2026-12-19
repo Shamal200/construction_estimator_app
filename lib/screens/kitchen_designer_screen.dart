@@ -705,6 +705,50 @@ class _KitchenProjectEditorScreenState
 
     if (index == -1) return;
 
+    // Backfill a stable project-wide order for existing cabinets. For older
+    // projects without this field, preserve their current wall/cabinet order.
+    final allExistingCabinets = walls
+        .expand((item) => (item['cabinets'] as List? ?? []).whereType<Map>())
+        .toList();
+    final hasSavedPlacementOrder = allExistingCabinets.any(
+      (item) => item['placementOrder'] is num,
+    );
+    var nextPlacementOrder = hasSavedPlacementOrder
+        ? allExistingCabinets
+                  .map(
+                    (item) => (item['placementOrder'] as num?)?.toInt() ?? -1,
+                  )
+                  .fold<int>(
+                    -1,
+                    (maximum, value) => value > maximum ? value : maximum,
+                  ) +
+              1
+        : 0;
+
+    for (var wallIndex = 0; wallIndex < walls.length; wallIndex++) {
+      final existingItems = (walls[wallIndex]['cabinets'] as List? ?? [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      var changed = false;
+      for (
+        var cabinetIndex = 0;
+        cabinetIndex < existingItems.length;
+        cabinetIndex++
+      ) {
+        final existingCabinet = existingItems[cabinetIndex];
+        if (existingCabinet['placementOrder'] is num) continue;
+        existingItems[cabinetIndex] = {
+          ...existingCabinet,
+          'placementOrder': nextPlacementOrder++,
+        };
+        changed = true;
+      }
+      if (changed) {
+        walls[wallIndex] = {...walls[wallIndex], 'cabinets': existingItems};
+      }
+    }
+
     final cabinets = (walls[index]['cabinets'] as List? ?? [])
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
@@ -751,6 +795,7 @@ class _KitchenProjectEditorScreenState
       'height': result.height,
       'depth': result.depth,
       'x': nextPosition,
+      'placementOrder': nextPlacementOrder,
       'sizeMode': result.custom ? 'custom' : 'standard',
     });
 
@@ -1238,9 +1283,7 @@ List<String> _checkKitchenLayout({
       issues.add('$name has an invalid height or depth.');
     }
 
-    final wallPosition =
-        x +
-        (isOverhead ? pantryEnd : (type == 'Spacer' ? 0 : cornerStartOffset));
+    final wallPosition = x + (isOverhead ? pantryEnd : cornerStartOffset);
     if (wallPosition < 0) {
       issues.add('$name starts before the wall boundary.');
     }
@@ -1327,42 +1370,91 @@ Map<String, (double, double)> _cornerOffsetsForWalls(
     return null;
   }
 
-  double cornerDepth(String side, {required bool atStart}) {
-    final wall = wallFor(side);
-    if (wall == null) return 0;
-
-    // Cabinet x values are measured from the usable run AFTER the start
-    // corner clearance. Therefore the first/last cabinet is identified by
-    // its relative placement, not by comparing it with the full wall length.
-    final cabinets = (wall['cabinets'] as List? ?? [])
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .where((cabinet) {
-          final type = cabinet['type'] as String? ?? 'Base';
-          final width = (cabinet['width'] as num?)?.toDouble() ?? 0;
-          return type != 'Spacer' && !_isOverhead(cabinet) && width > 0;
-        })
-        .toList();
-
-    if (cabinets.isEmpty) return 0;
-    cabinets.sort((a, b) {
-      final ax = (a['x'] as num?)?.toDouble() ?? 0;
-      final bx = (b['x'] as num?)?.toDouble() ?? 0;
-      if (atStart) return ax.compareTo(bx);
-      final aEnd = ax + ((a['width'] as num?)?.toDouble() ?? 0);
-      final bEnd = bx + ((b['width'] as num?)?.toDouble() ?? 0);
-      return bEnd.compareTo(aEnd);
-    });
-    return (cabinets.first['depth'] as num?)?.toDouble() ?? 0;
+  bool usesCornerDepth(Map<String, dynamic> cabinet) {
+    final type = cabinet['type'] as String? ?? 'Base';
+    return type == 'Base' || type == 'Corner' || type == 'Tall pantry';
   }
 
-  // Wall direction follows the perimeter: A, B, C, D.
-  return {
-    'A': (cornerDepth('D', atStart: false), cornerDepth('B', atStart: true)),
-    'B': (cornerDepth('A', atStart: false), cornerDepth('C', atStart: true)),
-    'C': (cornerDepth('B', atStart: false), cornerDepth('D', atStart: true)),
-    'D': (cornerDepth('C', atStart: false), cornerDepth('A', atStart: true)),
+  // Resolve each physical corner independently. The cabinet run placed first
+  // owns that corner; only the later wall run receives the adjacent depth offset.
+  final endpointCandidates = <String, ({double depth, int order})?>{};
+  var sequence = 0;
+  var maxSavedOrder = -1;
+  for (final wall in walls) {
+    for (final item in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
+      final saved = (item['placementOrder'] as num?)?.toInt();
+      if (saved != null && saved > maxSavedOrder) maxSavedOrder = saved;
+    }
+  }
+  for (final side in const ['A', 'B', 'C', 'D']) {
+    final wall = wallFor(side);
+    final cabinets = (wall?['cabinets'] as List? ?? [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where(
+          (item) =>
+              usesCornerDepth(item) &&
+              ((item['width'] as num?)?.toDouble() ?? 0) > 0,
+        )
+        .toList();
+    for (final atStart in [true, false]) {
+      if (cabinets.isEmpty) {
+        endpointCandidates['$side-${atStart ? 'start' : 'end'}'] = null;
+        continue;
+      }
+      cabinets.sort((a, b) {
+        final ax = (a['x'] as num?)?.toDouble() ?? 0;
+        final bx = (b['x'] as num?)?.toDouble() ?? 0;
+        if (atStart) return ax.compareTo(bx);
+        final ae = ax + ((a['width'] as num?)?.toDouble() ?? 0);
+        final be = bx + ((b['width'] as num?)?.toDouble() ?? 0);
+        return be.compareTo(ae);
+      });
+      final cabinet = cabinets.first;
+      final saved = (cabinet['placementOrder'] as num?)?.toInt();
+      final order =
+          saved ??
+          (maxSavedOrder >= 0 ? maxSavedOrder + 1 + sequence : sequence);
+      sequence++;
+      endpointCandidates['$side-${atStart ? 'start' : 'end'}'] = (
+        depth: (cabinet['depth'] as num?)?.toDouble() ?? 0,
+        order: order,
+      );
+    }
+  }
+
+  double offsetIfLater(
+    String side,
+    bool atStart,
+    String adjacentSide,
+    bool adjacentAtStart,
+  ) {
+    final own = endpointCandidates['$side-${atStart ? 'start' : 'end'}'];
+    final adjacent =
+        endpointCandidates['$adjacentSide-${adjacentAtStart ? 'start' : 'end'}'];
+    if (own == null || adjacent == null || adjacent.depth <= 0) return 0;
+    return adjacent.order < own.order ? adjacent.depth : 0;
+  }
+
+  final offsets = <String, (double, double)>{
+    'A': (
+      offsetIfLater('A', true, 'D', false),
+      offsetIfLater('A', false, 'B', true),
+    ),
+    'B': (
+      offsetIfLater('B', true, 'A', false),
+      offsetIfLater('B', false, 'C', true),
+    ),
+    'C': (
+      offsetIfLater('C', true, 'B', false),
+      offsetIfLater('C', false, 'D', true),
+    ),
+    'D': (
+      offsetIfLater('D', true, 'C', false),
+      offsetIfLater('D', false, 'A', true),
+    ),
   };
+  return offsets;
 }
 
 List<String> _checkCornerConflicts({
@@ -1806,22 +1898,12 @@ class _WallElevationState extends State<_WallElevation> {
                       final pantryEnd = _pantryEnd(cabinets);
                       final x =
                           ((cabinet['x'] as num).toDouble() +
-                              (isOverhead
-                                  ? pantryEnd
-                                  : (type == 'Spacer'
-                                        ? 0
-                                        : cornerStartOffset))) *
+                              (isOverhead ? pantryEnd : cornerStartOffset)) *
                           actualScale;
                       final storedWidth = (cabinet['width'] as num).toDouble();
-                      final visibleWidth = (!isOverhead && type != 'Spacer')
-                          ? (wallLength -
-                                    cornerEndOffset -
-                                    (cabinet['x'] as num).toDouble() -
-                                    (type == 'Spacer' ? 0 : cornerStartOffset))
-                                .clamp(0.0, storedWidth)
-                                .toDouble()
-                          : storedWidth;
-                      final width = visibleWidth * actualScale;
+                      // Never shrink a cabinet to fit a corner clearance.
+                      // Show its full stored width; the checker reports a fit issue.
+                      final width = storedWidth * actualScale;
                       final baseTop = _baseTop(floorCabinets);
                       final pantryTop = _pantryTop(cabinets);
                       final overheadTop = alignment == 'pantry' && pantryTop > 0
@@ -1843,9 +1925,7 @@ class _WallElevationState extends State<_WallElevation> {
                             ? drawingHeight - overheadTop * actualScale
                             : null,
                         bottom: isOverhead ? null : 0,
-                        width: width
-                            .clamp(0.0, wallLength * actualScale)
-                            .toDouble(),
+                        width: width,
                         height: displayHeight
                             .clamp(1.0, drawingHeight)
                             .toDouble(),
@@ -2095,12 +2175,11 @@ class _TechnicalWallPainter extends CustomPainter {
       final spacer = type == 'Spacer';
       final xMm =
           (cabinet['x'] as num).toDouble() +
-          (overhead ? pantryEnd : (spacer ? 0 : cornerStartOffset));
+          (overhead ? pantryEnd : cornerStartOffset);
       final storedWidthMm = (cabinet['width'] as num).toDouble();
-      final availableEndMm = wallLength - cornerEndOffset;
-      final widthMm = (!overhead && !spacer)
-          ? (availableEndMm - xMm).clamp(0.0, storedWidthMm).toDouble()
-          : storedWidthMm;
+      // Preserve the complete cabinet width even when the run does not fit.
+      // The layout checker reports the conflict instead of hiding the carcass.
+      final widthMm = storedWidthMm;
       final heightMm = overhead
           ? (overheadTop - overheadBottom).clamp(1.0, wallHeight)
           : (spacer ? baseHeight : (cabinet['height'] as num).toDouble());
