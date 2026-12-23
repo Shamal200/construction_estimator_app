@@ -1,7 +1,7 @@
 import '../services/kitchen_pdf_service.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
 
 import '../models/material_item.dart';
 import '../services/carcass_calculation_service.dart';
@@ -29,11 +29,13 @@ class _CabinetComponentGeneratorScreenState
   final MaterialService _materialService = MaterialService();
 
   final Map<String, TextEditingController> _shelfControllers = {};
-  final TextEditingController _kerfController =
-      TextEditingController(text: '2');
+  final TextEditingController _kerfController = TextEditingController(
+    text: '2',
+  );
 
   bool _loading = true;
   bool _generating = false;
+  bool _exportingPdf = false;
   String? _error;
 
   String _projectName = 'Kitchen project';
@@ -92,8 +94,7 @@ class _CabinetComponentGeneratorScreenState
       _mainBoardId = settings['mainBoardId']?.toString();
       _backBoardId = settings['backBoardId']?.toString();
 
-      _kerfController.text =
-          (settings['kerfMm'] ?? 2).toString();
+      _kerfController.text = (settings['kerfMm'] ?? 2).toString();
 
       _walls = (design['walls'] as List? ?? [])
           .whereType<Map>()
@@ -101,15 +102,13 @@ class _CabinetComponentGeneratorScreenState
           .toList();
 
       for (final wall in _walls) {
-        for (final raw in (wall['cabinets'] as List? ?? [])
-            .whereType<Map>()) {
+        for (final raw in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
           final cabinet = Map<String, dynamic>.from(raw);
           final id = cabinet['id']?.toString() ?? '';
           final type = cabinet['type']?.toString() ?? '';
 
           if (id.isEmpty ||
-              CarcassCalculationService.typeFromKitchenDesigner(type) ==
-                  null) {
+              CarcassCalculationService.typeFromKitchenDesigner(type) == null) {
             continue;
           }
 
@@ -141,10 +140,7 @@ class _CabinetComponentGeneratorScreenState
     }).toList();
   }
 
-  MaterialItem? _findBoard(
-    List<MaterialItem> boards,
-    String? id,
-  ) {
+  MaterialItem? _findBoard(List<MaterialItem> boards, String? id) {
     if (id == null) return null;
 
     for (final board in boards) {
@@ -160,10 +156,7 @@ class _CabinetComponentGeneratorScreenState
   }) async {
     final kerf = double.tryParse(_kerfController.text.trim());
 
-    if (kerf == null ||
-        !kerf.isFinite ||
-        kerf < 0 ||
-        kerf > 10) {
+    if (kerf == null || !kerf.isFinite || kerf < 0 || kerf > 10) {
       _message('Enter a valid saw kerf between 0 and 10 mm.');
       return;
     }
@@ -180,8 +173,7 @@ class _CabinetComponentGeneratorScreenState
         final wallCabinetCuts = <_CabinetCut>[];
         final updatedCabinets = <Map<String, dynamic>>[];
 
-        for (final raw in (wall['cabinets'] as List? ?? [])
-            .whereType<Map>()) {
+        for (final raw in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
           final cabinet = Map<String, dynamic>.from(raw);
           final typeName = cabinet['type']?.toString() ?? 'Base';
 
@@ -190,8 +182,9 @@ class _CabinetComponentGeneratorScreenState
             continue;
           }
 
-          final carcassType =
-              CarcassCalculationService.typeFromKitchenDesigner(typeName);
+          final carcassType = CarcassCalculationService.typeFromKitchenDesigner(
+            typeName,
+          );
 
           if (carcassType == null) {
             updatedCabinets.add(cabinet);
@@ -206,8 +199,7 @@ class _CabinetComponentGeneratorScreenState
             );
           }
 
-          final shelfText =
-              _shelfControllers[id]?.text.trim() ?? '0';
+          final shelfText = _shelfControllers[id]?.text.trim() ?? '0';
           final shelfQty = int.tryParse(shelfText);
 
           if (shelfQty == null || shelfQty < 0 || shelfQty > 50) {
@@ -216,24 +208,20 @@ class _CabinetComponentGeneratorScreenState
             );
           }
 
-          final pantryNailers =
-              cabinet['pantryNailers'] as bool? ?? true;
+          final pantryNailers = cabinet['pantryNailers'] as bool? ?? true;
 
           cabinet['shelfQty'] = shelfQty;
           cabinet['pantryNailers'] = pantryNailers;
           updatedCabinets.add(cabinet);
 
-          final length =
-              (cabinet['width'] as num?)?.toDouble() ?? 0;
-          final height =
-              (cabinet['height'] as num?)?.toDouble() ?? 0;
-          final depth =
-              (cabinet['depth'] as num?)?.toDouble() ?? 0;
+          final length = (cabinet['width'] as num?)?.toDouble() ?? 0;
+          final height = (cabinet['height'] as num?)?.toDouble() ?? 0;
+          final depth = (cabinet['depth'] as num?)?.toDouble() ?? 0;
 
           final cabinetName =
               cabinet['name']?.toString().trim().isNotEmpty == true
-                  ? cabinet['name'].toString()
-                  : typeName;
+              ? cabinet['name'].toString()
+              : typeName;
 
           final entry = CarcassEntry(
             id: id,
@@ -244,10 +232,9 @@ class _CabinetComponentGeneratorScreenState
             depth: depth,
             quantity: 1,
             shelves: shelfQty,
-            pantryNailers:
-                carcassType == CarcassType.pantry
-                    ? pantryNailers
-                    : false,
+            pantryNailers: carcassType == CarcassType.pantry
+                ? pantryNailers
+                : false,
           );
 
           final result = CarcassCalculationService.calculate(
@@ -272,10 +259,7 @@ class _CabinetComponentGeneratorScreenState
           allCuts.add(cabinetCuts);
         }
 
-        updatedWalls.add({
-          ...wall,
-          'cabinets': updatedCabinets,
-        });
+        updatedWalls.add({...wall, 'cabinets': updatedCabinets});
 
         wallCuts[wallName] = wallCabinetCuts;
       }
@@ -285,13 +269,15 @@ class _CabinetComponentGeneratorScreenState
       }
 
       final mainParts = _aggregateParts(
-        allCuts.expand((cut) => cut.parts)
+        allCuts
+            .expand((cut) => cut.parts)
             .where((part) => !part.isBack)
             .toList(),
       );
 
       final backParts = _aggregateParts(
-        allCuts.expand((cut) => cut.parts)
+        allCuts
+            .expand((cut) => cut.parts)
             .where((part) => part.isBack)
             .toList(),
       );
@@ -303,11 +289,7 @@ class _CabinetComponentGeneratorScreenState
       );
 
       final backPlan = backBoard != null && backParts.isNotEmpty
-          ? _optimise(
-              material: backBoard,
-              parts: backParts,
-              kerf: kerf,
-            )
+          ? _optimise(material: backBoard, parts: backParts, kerf: kerf)
           : null;
 
       final snapshot = await _projectRef.get();
@@ -410,12 +392,11 @@ class _CabinetComponentGeneratorScreenState
       }
     }
 
-    return grouped.values.toList()
-      ..sort((a, b) {
-        final areaA = a.length * a.width;
-        final areaB = b.length * b.width;
-        return areaB.compareTo(areaA);
-      });
+    return grouped.values.toList()..sort((a, b) {
+      final areaA = a.length * a.width;
+      final areaB = b.length * b.width;
+      return areaB.compareTo(areaA);
+    });
   }
 
   String _mm(double value) {
@@ -430,10 +411,14 @@ class _CabinetComponentGeneratorScreenState
   }
 
   Future<void> _exportKitchenPdf() async {
+    if (_exportingPdf) return;
+
     if (_mainPlan == null || _allCabinetCuts.isEmpty) {
       _message('Generate the cutting list first.');
       return;
     }
+
+    setState(() => _exportingPdf = true);
 
     try {
       await KitchenPdfService.generate(
@@ -446,7 +431,13 @@ class _CabinetComponentGeneratorScreenState
         backPlan: _backPlan,
       );
     } catch (error) {
-      _message('PDF generation failed: $error');
+      if (mounted) {
+        _message('PDF generation failed: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _exportingPdf = false);
+      }
     }
   }
 
@@ -454,10 +445,7 @@ class _CabinetComponentGeneratorScreenState
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 4),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
     );
   }
 
@@ -468,17 +456,27 @@ class _CabinetComponentGeneratorScreenState
         title: const Text('Carcass component generator'),
         actions: [
           IconButton(
-            tooltip: 'Generate Kitchen PDF',
-            icon: const Icon(Icons.picture_as_pdf),
-            onPressed: _mainPlan == null ? null : _exportKitchenPdf,
+            tooltip: _exportingPdf
+                ? 'Preparing Kitchen PDF...'
+                : 'Generate Kitchen PDF',
+            icon: _exportingPdf
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.picture_as_pdf),
+            onPressed: _mainPlan == null || _exportingPdf
+                ? null
+                : _exportKitchenPdf,
           ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text(_error!))
-              : _buildMaterialStream(),
+          ? Center(child: Text(_error!))
+          : _buildMaterialStream(),
     );
   }
 
@@ -513,11 +511,12 @@ class _CabinetComponentGeneratorScreenState
 
         final mainBoard = _findBoard(boards, _mainBoardId) ?? boards.first;
 
-        final backBoards = boards.where(
-          (board) => (board.thicknessMm - 4).abs() < 0.01,
-        ).toList();
+        final backBoards = boards
+            .where((board) => (board.thicknessMm - 4).abs() < 0.01)
+            .toList();
 
-        final backBoard = _findBoard(backBoards, _backBoardId) ??
+        final backBoard =
+            _findBoard(backBoards, _backBoardId) ??
             (backBoards.isNotEmpty ? backBoards.first : null);
 
         return _buildBody(
@@ -539,8 +538,7 @@ class _CabinetComponentGeneratorScreenState
     final cabinets = <Map<String, dynamic>>[];
 
     for (final wall in _walls) {
-      for (final raw in (wall['cabinets'] as List? ?? [])
-          .whereType<Map>()) {
+      for (final raw in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
         final cabinet = Map<String, dynamic>.from(raw);
         final type = cabinet['type']?.toString() ?? '';
 
@@ -556,10 +554,7 @@ class _CabinetComponentGeneratorScreenState
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text(
-          _projectName,
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text(_projectName, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 6),
         const Text(
           'Generate manufacturing components from your Kitchen Designer '
@@ -604,10 +599,7 @@ class _CabinetComponentGeneratorScreenState
         FilledButton.icon(
           onPressed: _generating
               ? null
-              : () => _generate(
-                    mainBoard: mainBoard,
-                    backBoard: backBoard,
-                  ),
+              : () => _generate(mainBoard: mainBoard, backBoard: backBoard),
           icon: _generating
               ? const SizedBox(
                   height: 18,
@@ -615,9 +607,7 @@ class _CabinetComponentGeneratorScreenState
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.content_cut),
-          label: Text(
-            _generating ? 'Generating...' : 'Generate cutting list',
-          ),
+          label: Text(_generating ? 'Generating...' : 'Generate cutting list'),
         ),
 
         if (_allCabinetCuts.isNotEmpty) ...[
@@ -755,8 +745,9 @@ class _CabinetComponentGeneratorScreenState
 
             TextField(
               controller: _kerfController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(
                 labelText: 'Saw kerf (mm)',
                 border: OutlineInputBorder(),
@@ -779,8 +770,7 @@ class _CabinetComponentGeneratorScreenState
   Widget _cabinetSettingsTile(Map<String, dynamic> cabinet) {
     final id = cabinet['id']?.toString() ?? '';
     final type = cabinet['type']?.toString() ?? '';
-    final carcassType =
-        CarcassCalculationService.typeFromKitchenDesigner(type);
+    final carcassType = CarcassCalculationService.typeFromKitchenDesigner(type);
 
     final controller = _shelfControllers[id];
 
@@ -844,8 +834,8 @@ class _CabinetComponentGeneratorScreenState
                   final updatedWalls = _walls.map((wall) {
                     final cabinets = <Map<String, dynamic>>[];
 
-                    for (final raw in (wall['cabinets'] as List? ?? [])
-                        .whereType<Map>()) {
+                    for (final raw
+                        in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
                       final item = Map<String, dynamic>.from(raw);
 
                       if (item['id']?.toString() == id) {
@@ -872,10 +862,7 @@ class _CabinetComponentGeneratorScreenState
                     );
 
                     await _projectRef.update({
-                      'kitchenDesign': {
-                        ...design,
-                        'walls': updatedWalls,
-                      },
+                      'kitchenDesign': {...design, 'walls': updatedWalls},
                     });
                   } catch (error) {
                     _message('Could not save pantry setting: $error');
@@ -942,10 +929,7 @@ class _CabinetComponentGeneratorScreenState
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(child: Text(label)),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1047,15 +1031,10 @@ class _CabinetComponentGeneratorScreenState
         ),
         const SizedBox(height: 8),
         for (final entry in _wallCuts.entries) ...[
-          Text(
-            entry.key,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+          Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
           _partsTable(
-            _aggregateParts(
-              entry.value.expand((cut) => cut.parts).toList(),
-            ),
+            _aggregateParts(entry.value.expand((cut) => cut.parts).toList()),
           ),
           const SizedBox(height: 16),
         ],
@@ -1087,12 +1066,7 @@ class _CabinetComponentGeneratorScreenState
           rows: parts.map((part) {
             return DataRow(
               cells: [
-                DataCell(
-                  SizedBox(
-                    width: 190,
-                    child: Text(part.name),
-                  ),
-                ),
+                DataCell(SizedBox(width: 190, child: Text(part.name))),
                 DataCell(Text(_mm(part.length))),
                 DataCell(Text(_mm(part.width))),
                 DataCell(Text(_mm(part.thickness))),
@@ -1105,10 +1079,7 @@ class _CabinetComponentGeneratorScreenState
     );
   }
 
-  Widget _optimisationCard(
-    String title,
-    CutOptimizationResult? plan,
-  ) {
+  Widget _optimisationCard(String title, CutOptimizationResult? plan) {
     if (plan == null) return const SizedBox.shrink();
 
     return Card(
@@ -1127,9 +1098,7 @@ class _CabinetComponentGeneratorScreenState
             Text('Sheets required: ${plan.sheetCount}'),
             Text('Saw kerf: ${_mm(plan.kerf)} mm'),
             Text('Estimated cost: ${_money(plan.totalMaterialCost)}'),
-            Text(
-              'Waste: ${plan.wastePercentage.toStringAsFixed(1)}%',
-            ),
+            Text('Waste: ${plan.wastePercentage.toStringAsFixed(1)}%'),
             if (plan.unfittedPanels.isNotEmpty) ...[
               const SizedBox(height: 10),
               const Text(
@@ -1247,7 +1216,8 @@ class _CabinetComponentGeneratorScreenState
 
     try {
       final rawDescription = sheet.firstStageDescription;
-      if (rawDescription != null && rawDescription.toString().trim().isNotEmpty) {
+      if (rawDescription != null &&
+          rawDescription.toString().trim().isNotEmpty) {
         description = rawDescription.toString();
       }
     } catch (_) {
@@ -1269,7 +1239,6 @@ class _CabinetComponentGeneratorScreenState
       ),
     );
   }
-
 }
 
 class _SheetLayoutPainter extends CustomPainter {
@@ -1320,9 +1289,8 @@ class _SheetLayoutPainter extends CustomPainter {
         placement.length * scaleX,
         placement.width * scaleY,
       );
-      final color = _panelColors[
-        (placement.cutNumber - 1) % _panelColors.length
-      ];
+      final color =
+          _panelColors[(placement.cutNumber - 1) % _panelColors.length];
       canvas.drawRect(rect, Paint()..color = color);
       canvas.drawRect(
         rect,
@@ -1353,8 +1321,11 @@ class _SheetLayoutPainter extends CustomPainter {
           canvas,
           Offset(
             rect.left + 2,
-            rect.top + ((rect.height - textPainter.height) / 2)
-                .clamp(0.0, rect.height),
+            rect.top +
+                ((rect.height - textPainter.height) / 2).clamp(
+                  0.0,
+                  rect.height,
+                ),
           ),
         );
       }
