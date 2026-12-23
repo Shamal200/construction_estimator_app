@@ -9,12 +9,16 @@ class KitchenFloorPlanWidget extends StatefulWidget {
     this.walls = const [],
     this.selectedSide,
     this.onSideSelected,
+    this.cabinetLevel = 'base',
     required this.onLayoutChanged,
   });
 
   final Map<String, dynamic>? initialLayout;
   final List<Map<String, dynamic>> walls;
   final String? selectedSide;
+
+  /// Displays only the requested cabinet plan: 'base' or 'overhead'.
+  final String cabinetLevel;
   final ValueChanged<String>? onSideSelected;
   final ValueChanged<Map<String, dynamic>> onLayoutChanged;
 
@@ -94,6 +98,75 @@ class _KitchenFloorPlanWidgetState extends State<KitchenFloorPlanWidget> {
       _islandY = (island['y'] as num?)?.toDouble() ?? 0.5;
       _islandRotated = island['rotated'] == true;
     }
+  }
+
+  void _openFullScreenPlan() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final transform = TransformationController();
+        return Dialog.fullscreen(
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(
+                widget.cabinetLevel == 'overhead'
+                    ? 'Overhead floor plan'
+                    : 'Base floor plan',
+              ),
+              actions: [
+                IconButton(
+                  tooltip: 'Reset zoom',
+                  icon: const Icon(Icons.fit_screen),
+                  onPressed: () => transform.value = Matrix4.identity(),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ],
+            ),
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final side = math.max(
+                  constraints.maxWidth,
+                  constraints.maxHeight * 0.9,
+                );
+                return Center(
+                  child: GestureDetector(
+                    onDoubleTap: () {
+                      transform.value = transform.value.isIdentity()
+                          ? (Matrix4.identity()
+                              ..scaleByDouble(2.0, 2.0, 1.0, 1.0))
+                          : Matrix4.identity();
+                    },
+                    child: InteractiveViewer(
+                      transformationController: transform,
+                      minScale: 0.25,
+                      maxScale: 8,
+                      boundaryMargin: const EdgeInsets.all(500),
+                      child: SizedBox(
+                        width: side,
+                        height: side,
+                        child: CustomPaint(
+                          painter: _FloorPlanPainter(
+                            activeSides: _activeSides,
+                            selectedSide: widget.selectedSide,
+                            walls: widget.walls,
+                            sideLengths: _sideLengths,
+                            cabinetLevel: widget.cabinetLevel,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _notifyChanged() {
@@ -274,9 +347,22 @@ class _KitchenFloorPlanWidgetState extends State<KitchenFloorPlanWidget> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Kitchen floor plan',
-              style: Theme.of(context).textTheme.titleLarge,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.cabinetLevel == 'overhead'
+                        ? 'Overhead cabinet floor plan'
+                        : 'Base cabinet floor plan',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Open full screen',
+                  onPressed: _openFullScreenPlan,
+                  icon: const Icon(Icons.fullscreen),
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             const Text(
@@ -338,12 +424,17 @@ class _KitchenFloorPlanWidgetState extends State<KitchenFloorPlanWidget> {
                   return Stack(
                     children: [
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: _FloorPlanPainter(
-                            activeSides: _activeSides,
-                            selectedSide: widget.selectedSide,
-                            walls: widget.walls,
-                            sideLengths: _sideLengths,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _openFullScreenPlan,
+                          child: CustomPaint(
+                            painter: _FloorPlanPainter(
+                              activeSides: _activeSides,
+                              selectedSide: widget.selectedSide,
+                              walls: widget.walls,
+                              sideLengths: _sideLengths,
+                              cabinetLevel: widget.cabinetLevel,
+                            ),
                           ),
                         ),
                       ),
@@ -579,15 +670,27 @@ class _FloorPlanPainter extends CustomPainter {
     required this.selectedSide,
     required this.walls,
     required this.sideLengths,
+    required this.cabinetLevel,
   });
 
   final Set<String> activeSides;
   final String? selectedSide;
   final List<Map<String, dynamic>> walls;
   final Map<String, double> sideLengths;
+  final String cabinetLevel;
 
   // Leave room around the room outline for architectural dimension strings.
   static const double _margin = 68;
+
+  List<Map<String, dynamic>> _planCabinets(Map<String, dynamic>? wall) {
+    final raw = (wall?['cabinets'] as List? ?? []).whereType<Map>();
+    final overhead = cabinetLevel == 'overhead';
+    return raw.map((item) => Map<String, dynamic>.from(item)).where((item) {
+      final type = (item['type'] as String? ?? 'Base').toLowerCase();
+      final isOverhead = type == 'overhead' || type == 'wall';
+      return overhead ? isOverhead : !isOverhead;
+    }).toList();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -645,22 +748,20 @@ class _FloorPlanPainter extends CustomPainter {
     var sequence = 0;
     var maxSavedOrder = -1;
     for (final wall in walls) {
-      for (final item in (wall['cabinets'] as List? ?? []).whereType<Map>()) {
+      for (final item in _planCabinets(wall)) {
         final saved = (item['placementOrder'] as num?)?.toInt();
         if (saved != null && saved > maxSavedOrder) maxSavedOrder = saved;
       }
     }
     for (final side in const ['A', 'B', 'C', 'D']) {
       final wall = _wallForSide(side);
-      final cabinets = (wall?['cabinets'] as List? ?? [])
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .where(
-            (item) =>
-                _usesCornerOffset(item['type'] as String? ?? 'Base') &&
-                ((item['width'] as num?)?.toDouble() ?? 0) > 0,
-          )
-          .toList();
+      final cabinets = _planCabinets(wall).where((item) {
+        final type = item['type'] as String? ?? 'Base';
+        final usesDepth = cabinetLevel == 'overhead'
+            ? (type == 'Overhead' || type == 'Wall')
+            : _usesCornerOffset(type);
+        return usesDepth && ((item['width'] as num?)?.toDouble() ?? 0) > 0;
+      }).toList();
       for (final atStart in [true, false]) {
         if (cabinets.isEmpty) {
           endpointCandidates['$side-${atStart ? 'start' : 'end'}'] = null;
@@ -737,8 +838,8 @@ class _FloorPlanPainter extends CustomPainter {
       final wall = _wallForSide(side);
       if (wall == null || !activeSides.contains(side)) continue;
 
-      final rawCabinets = wall['cabinets'];
-      if (rawCabinets is! List) continue;
+      final rawCabinets = _planCabinets(wall);
+      if (rawCabinets.isEmpty) continue;
 
       final wallLength = (wall['length'] is num)
           ? (wall['length'] as num).toDouble()
@@ -761,7 +862,6 @@ class _FloorPlanPainter extends CustomPainter {
       final perpendicularPixels = horizontal ? planHeight : planWidth;
 
       for (final rawCabinet in rawCabinets) {
-        if (rawCabinet is! Map) continue;
         final cabinet = Map<String, dynamic>.from(rawCabinet);
         final xMm = (cabinet['x'] as num?)?.toDouble() ?? 0;
         final widthMm = (cabinet['width'] as num?)?.toDouble() ?? 0;
@@ -769,7 +869,9 @@ class _FloorPlanPainter extends CustomPainter {
         if (widthMm <= 0) continue;
 
         final type = cabinet['type'] as String? ?? 'Base';
-        final isFloorLevel = _usesCornerOffset(type);
+        final isFloorLevel = cabinetLevel == 'overhead'
+            ? (type == 'Overhead' || type == 'Wall')
+            : _usesCornerOffset(type);
 
         // xMm is relative to the usable run, whose origin is the corner
         // clearance boundary. Apply that start clearance once. The far end
@@ -1144,6 +1246,7 @@ class _FloorPlanPainter extends CustomPainter {
     return oldDelegate.activeSides != activeSides ||
         oldDelegate.selectedSide != selectedSide ||
         oldDelegate.walls != walls ||
-        oldDelegate.sideLengths != sideLengths;
+        oldDelegate.sideLengths != sideLengths ||
+        oldDelegate.cabinetLevel != cabinetLevel;
   }
 }
