@@ -564,30 +564,29 @@ class _KitchenProjectEditorScreenState
               floorPlan['sideLengths'] = sideLengths;
               final selectedSide = selectedWall?['side'] as String?;
 
-              // Keep a bounded viewport for the elevation. Its drawing and
-              // controls contain flexible children, so removing this height
-              // constraint causes unbounded-viewport layout failures. The
-              // extra space also accommodates the layout checker without a
-              // bottom overflow.
-              final wallEditor = SizedBox(
-                height: wide ? 720 : 1160,
-                child: wide
-                    ? Row(
+              // Desktop uses a bounded side-by-side layout.
+              // On mobile, let the editor grow naturally so the page-level
+              // SingleChildScrollView can reveal the complete layout checker.
+              final wallEditor = wide
+                  ? SizedBox(
+                      height: 720,
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SizedBox(width: 300, child: wallPanel),
                           const VerticalDivider(width: 1),
                           Expanded(child: elevation),
                         ],
-                      )
-                    : Column(
-                        children: [
-                          SizedBox(height: 230, child: wallPanel),
-                          const Divider(height: 1),
-                          Expanded(child: elevation),
-                        ],
                       ),
-              );
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(height: 230, child: wallPanel),
+                        const Divider(height: 1),
+                        elevation,
+                      ],
+                    );
 
               return SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
@@ -1928,17 +1927,32 @@ class _WallElevationState extends State<_WallElevation> {
                 ),
                 if (_checkerExpanded && layoutIssues.isNotEmpty) ...[
                   const Divider(height: 1),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 180),
-                    child: ListView(
-                      shrinkWrap: true,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: layoutIssues.map((issue) {
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.info_outline, size: 18),
-                          title: Text(
-                            issue,
-                            style: const TextStyle(fontSize: 13),
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 2),
+                                child: Icon(Icons.info_outline, size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  issue,
+                                  softWrap: true,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       }).toList(),
@@ -2414,17 +2428,57 @@ class _TechnicalWallPainter extends CustomPainter {
       canvas.drawRect(rect, fill);
       canvas.drawRect(rect, line);
 
-      final label =
-          '${cabinet['name'] ?? type}\n'
-          '${widthMm.toStringAsFixed(0)} mm';
-      _drawText(
-        canvas,
-        label,
-        Offset(rect.center.dx, rect.center.dy),
-        fontSize: 10,
-        align: TextAlign.center,
-        maxWidth: (rect.width - 4).clamp(20.0, 180.0).toDouble(),
-      );
+      // Keep cabinet labels strictly inside their own cabinet. Fit the text
+      // to both the available width and height, and clip as a final safeguard
+      // so it cannot paint over cabinet borders, adjacent cabinets, or
+      // dimension lines outside the cabinet.
+      final labelTitle = switch (type) {
+        'Overhead' || 'Wall' => 'OVERHEAD',
+        'Tall pantry' => 'PANTRY',
+        'Spacer' => 'SPACE',
+        'Corner' => 'CORNER',
+        _ => 'BASE',
+      };
+      final label = '$labelTitle\n${widthMm.toStringAsFixed(0)} mm';
+      final labelArea = rect.deflate(4);
+      if (labelArea.width >= 34 && labelArea.height >= 22) {
+        TextPainter? fittedLabel;
+        for (final candidateSize in <double>[9, 8, 7, 6]) {
+          final candidate = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: TextStyle(
+                color: Colors.black,
+                fontSize: candidateSize,
+                height: 1.05,
+              ),
+            ),
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            maxLines: 2,
+            ellipsis: '…',
+          )..layout(maxWidth: labelArea.width);
+
+          if (candidate.width <= labelArea.width &&
+              candidate.height <= labelArea.height) {
+            fittedLabel = candidate;
+            break;
+          }
+        }
+
+        if (fittedLabel != null) {
+          canvas.save();
+          canvas.clipRect(labelArea);
+          fittedLabel.paint(
+            canvas,
+            Offset(
+              labelArea.center.dx - fittedLabel.width / 2,
+              labelArea.center.dy - fittedLabel.height / 2,
+            ),
+          );
+          canvas.restore();
+        }
+      }
 
       // Individual floor-cabinet and spacer widths share the first
       // dimension row. Overhead widths remain identified inside their
